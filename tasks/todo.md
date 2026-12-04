@@ -14,7 +14,7 @@
   - [x] cmd:agentflow-runner、agentflow-gate-mcp、looplite-account
   - [x] engine 文件级:cloud_pool/evolution_*/gate_bind/gate_mr/gate_submit/integrate/legacy_handoff/runner_integrate(+各测试)
   - 备注:preview 决策反转保留(产物预览是核心 UX);tracker 用户拍板全删
-- [ ] Task 3: 断链接线修复(编译错误驱动,含 Windows 平台拆分——从 Task 7 并入)
+- [x] Task 3: 断链接线修复(编译错误驱动,含 Windows 平台拆分——从 Task 7 并入)——2026-12-04 完成,commit dc35232
   - 勘测结论:150+ 文件引用被删包(大半是测试);httpapi 整删 knowledge*/evolution*/bot_*/notifications/gongfeng_oauth/clarify*/run_eval/assistant_workspace_mr/assistant_notification_report/git_http_credentials/git_token_verify;engine 摘 knowledge/observability/远程 runner 分支;cmd/main.go 摘 credcrypt/notification/tracker;schedule 摘 tracker;runtime 摘 command_binding/hooks/provider_codebuddy 的被删包引用
   - [x] 3a engine + repo
   - [x] 3b httpapi(server.go 装配、assistantHandlers 反向注入、cmd/main.go)
@@ -25,10 +25,10 @@
   - 遗留:全量测试 307 失败/~3714(8%),11/17 包红,engine/runtime/managedcli 撞 600s 默认超时 → Task 3.5
 - [ ] Task 3.5: 测试套件 Windows 硬化(新增,Checkpoint 0 前置)
   - [x] A 桶:已删功能残留测试——2026-12-04 删 6 处(SSO 注册选项 x2、localhost SSO 重定向、工蜂 OAuth 通知整文件、公共目录 MR 门禁 x2);git_token_verify 属保留功能不删(归 F 诊断)
-  - [ ] B 桶:symlink 权限跳过 helper(52 个文件用 os.Symlink,EPERM 时 t.Skip)——子 agent 执行中
+  - [x] B 桶:symlink 权限跳过 helper——2026-12-04 完成:internal/testutil.RequireSymlink 单一 helper,34 文件 70 处插入,vet 全绿
   - [ ] C 桶:docker 缺席跳过 helper(~20;Task 6 删 docker 沙箱时这些测试随功能删除)
   - [ ] D 桶:进程树/信号 unix 语义测试平台标注
-  - [ ] E 桶:~20 个挂起型失败逐个诊断(疑 Windows 进程等待/管道死锁,撞 600s 包超时的根因)
+  - [x] E 桶:挂起型失败根因——2026-12-04 确诊非进程死锁,而是 native 沙箱驱动拒绝 Windows → 子测试空等 30s → 包撞 600s;Task 5 解禁后该桶基本清零(仅 1 例 >30s 残留)
   - [ ] F 桶:web/node 测试——2026-12-04 根因修复:appBundlePath 返回正斜杠路径(JS 字符串吃反斜杠),web 包 30→5 失败;剩余 5 个中 3 个是 CRLF(归 G)、1 个 native-chat 占位(Task 9 构建后消)、1 个待诊断
   - [ ] G 桶(新发现):工作树 CRLF 归一——953 个文本文件工作树 CRLF(仓库存 LF 正确),致精确匹配测试失败(public_catalog/toast/assets 样式等);方案:.gitattributes `* text=auto eol=lf` + 强制重检出;须在 B 桶 agent 完工提交后做,避免踩踏
   - 验收:`go test ./... -p 1` 全绿或仅剩带 issue 标注的已知跳过
@@ -41,10 +41,12 @@
 
 ## Phase 1: 去沙箱 + Windows
 
-- [ ] Task 5: local driver 解禁
-  - [ ] assets.go ValidateFrozenSandbox 去掉 local 拒绝分支
-  - [ ] ResolveSandboxDriver 加 windows→local;默认沙箱=local;UI 收敛「本机直跑」
-  - 验收:local profile 可保存、校验通过
+- [x] Task 5: local driver 解禁——2026-12-04 完成,commit 4a45696
+  - [x] assets.go ValidateFrozenSandbox 去掉 local 拒绝分支
+  - [x] ResolveSandboxDriver 加 windows→local;默认沙箱=local
+  - [x] 顺带修 4 个 Windows 执行障碍:rename 覆盖只读文件、checkpoint 发布前关句柄、无 symlink 权限降级复制、锁文件 FILE_SHARE_DELETE
+  - [x] 恢复误删的 cmd/looplite-gate-mcp + internal/gatemcp(gate 机制,非通道)并加 windows 支持
+  - 验收:build/vet 绿;TestConditionalRoutingScriptEndToEnd 由 60s 失败转 2s 通过
 - [ ] Task 6: docker 专属调用点清零
   - [ ] node_execute bindDockerWorkspace / workspace_preparation / sop_sandbox / sandbox_docker* / git_isolation 删改
   - 验收:`grep -r "docker" internal/` 仅注释命中;agent 节点走 local 跑通
