@@ -1,12 +1,12 @@
-# Implementation Plan: looplite(LoopForge 去沙箱轻量分叉)
+# Implementation Plan: looplite(LoopLite 去沙箱轻量分叉)
 
 ## Overview
 
-looplite 是 LoopForge(腾讯开源,MIT)的去沙箱轻量分叉:小团队共享的中心服务,内置需求池 + 小型 LOOP 流程(编排 Agent 驱动本机 coding CLI)+ 人工关口,web / CLI / MCP 三入口共用一套 HTTP API。v1 人工派发(网页/CLI/MCP 领活),状态机预留「待派发」态供 v2 runner 自动派发;Jira/禅道等外部工作源二期以同步适配器身份导入需求池。
+looplite 是 LoopLite(腾讯开源,MIT)的去沙箱轻量分叉:小团队共享的中心服务,内置需求池 + 小型 LOOP 流程(编排 Agent 驱动本机 coding CLI)+ 人工关口,web / CLI / MCP 三入口共用一套 HTTP API。v1 人工派发(网页/CLI/MCP 领活),状态机预留「待派发」态供 v2 runner 自动派发;Jira/禅道等外部工作源二期以同步适配器身份导入需求池。
 
 ## 战术:fork-and-prune,不是重写
 
-LoopForge 已内置全部去沙箱接缝(已验证):
+LoopLite 已内置全部去沙箱接缝(已验证):
 - `internal/runtime/sandbox_manager.go:471` — driver 为空或 `"local"` 即走 `localSandbox`(无隔离 os/exec,实现仅几十行 `sandbox_local.go`)
 - `internal/runtime/conversation_process.go:728` — 会话进程同样有 local 分支
 - `defaultExecutionRunner(run)==""` 即纯本地执行,是引擎主路径
@@ -34,12 +34,12 @@ LoopForge 已内置全部去沙箱接缝(已验证):
 ### Phase 0: 移植与编译恢复(地基)
 
 - [ ] **Task 1: 导入源码 + 改名**
-  复制 LoopForge → looplite(排除 `.git`、构建产物、`local/`、`third_party/`、`e2e/`、`webtest/`、`deploy/`),保留 LICENSE 并在 README 标注来源;module 与 env 前缀机械改名;looplite 现有 go.mod/go.sum 重写为裁剪后的依赖集(含 creack/pty 去留评估:headless 模式不需要,暂删)。
+  复制 LoopLite → looplite(排除 `.git`、构建产物、`local/`、`third_party/`、`e2e/`、`webtest/`、`deploy/`),保留 LICENSE 并在 README 标注来源;module 与 env 前缀机械改名;looplite 现有 go.mod/go.sum 重写为裁剪后的依赖集(含 creack/pty 去留评估:headless 模式不需要,暂删)。
   验收:`go build ./...` 在未裁剪状态下通过(允许编译警告)。
   依赖:无。规模:L
 
 - [ ] **Task 2: 整体删除外围包与外围前端文件**
-  删:internal/{knowledge,evolution,botinteraction,notification,preview,gongfeng,gitegress,runeval,runner,gatemcp,observability,auth(SSO)}、tracker 的 TAPD/工蜂部分(视 D5)、cmd/agentflow-runner、cmd/loopforge-account、web 外围页面 js/css、compose/Dockerfile。**此步编译必红,属预期**。
+  删:internal/{knowledge,evolution,botinteraction,notification,preview,gongfeng,gitegress,runeval,runner,gatemcp,observability,auth(SSO)}、tracker 的 TAPD/工蜂部分(视 D5)、cmd/agentflow-runner、cmd/looplite-account、web 外围页面 js/css、compose/Dockerfile。**此步编译必红,属预期**。
   验收:删除清单核对无误,无半删状态(每个目标包整目录消失)。
   依赖:Task 1。规模:L
 
@@ -91,7 +91,7 @@ LoopForge 已内置全部去沙箱接缝(已验证):
   验收:`go build`/`go test` 绿;API 冒烟(登录/需求 CRUD/触发运行/会话)通过。
   依赖:Task 3b(实际随 Phase 0 已大半完成,此为收尾)。规模:S
 
-- [ ] **Checkpoint 2**:web 界面 = 精简版 LoopForge,核心流(建需求→跑→确认→完成)顺滑。人工验收。
+- [ ] **Checkpoint 2**:web 界面 = 精简版 LoopLite,核心流(建需求→跑→确认→完成)顺滑。人工验收。
 
 ### Phase 3: 入口完备
 

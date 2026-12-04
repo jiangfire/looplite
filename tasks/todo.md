@@ -5,13 +5,13 @@
 ## Phase 0: 移植与编译恢复
 
 - [x] Task 1: 导入源码 + module/env 改名(looplite)——2026-12-04 完成
-  - [x] 复制源码(排除 .git/构建产物/local/third_party/e2e/webtest/deploy/.github),保留 LICENSE(Apache 项目协议 + licenses/LoopForge-LICENSE 保留 MIT 归属)
+  - [x] 复制源码(排除 .git/构建产物/local/third_party/e2e/webtest/deploy/.github),保留 LICENSE(Apache 项目协议 + licenses/LoopLite-LICENSE 保留 MIT 归属)
   - [x] module `agentflow`→`looplite`,env `AGENTFLOW_`→`LOOPLITE_`(go 文件零残留)
   - [x] go.mod 沿用上游依赖集(goproxy.cn 拉取);creack/pty 去留推迟到 Task 7
   - 备注:上游从未在 Windows 编译过;web/native-chat 放占位符供 embed;robocopy 误删的 browser_assets/Dockerfile 已补
 - [x] Task 2: 删除外围包与外围前端文件——2026-12-04 完成(前端文件留给 Task 9)
   - [x] 后端整包:knowledge/evolution/botinteraction/notification/preview?(保留!产物预览网关)/gongfeng/gitegress/runeval/runner/gatemcp/observability/auth(SSO)/tracker(交付通道全删,用户拍板)/deploy(bind-cli 遗产)
-  - [x] cmd:agentflow-runner、agentflow-gate-mcp、loopforge-account
+  - [x] cmd:agentflow-runner、agentflow-gate-mcp、looplite-account
   - [x] engine 文件级:cloud_pool/evolution_*/gate_bind/gate_mr/gate_submit/integrate/legacy_handoff/runner_integrate(+各测试)
   - 备注:preview 决策反转保留(产物预览是核心 UX);tracker 用户拍板全删
 - [ ] Task 3: 断链接线修复(编译错误驱动,含 Windows 平台拆分——从 Task 7 并入)
