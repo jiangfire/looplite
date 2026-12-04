@@ -41,6 +41,8 @@
   - 验收:Checkpoint 0 流程在 Windows 真机复跑无平台报错
 
 ### Checkpoint 1(核心里程碑):无 Docker Windows 真机:建需求→agent 本机干活→人工确认→完成回写 —— [ ] 人工确认
+- [ ] CLI 矩阵逐个真机验证(headless):claude -p / codex exec / opencode / deepseek harness(DSH) / pi
+  - 上游 runtime provider 层已覆盖 10 种 CLI(agent_cli*.go / provider_*.go),验证而非新写;每种 CLI:凭证渲染→发起→流式解析→完成留痕
 
 ## Phase 2: 产品面裁剪
 

@@ -72,7 +72,7 @@ LoopForge 已内置全部去沙箱接缝(已验证):
   验收:Phase 0 的验收流程在 Windows 真机复跑无平台报错。
   依赖:Task 6。规模:M
 
-- [ ] **Checkpoint 1(核心里程碑)**:无 Docker 的 Windows 机器上,web 建需求 → Main Bot/LOOP 驱动本机 `claude -p`(或 codex exec)在真实仓库干活 → 人工关口确认 → 完成回写。人工验收后进 Phase 2。
+- [ ] **Checkpoint 1(核心里程碑)**:无 Docker 的 Windows 机器上,web 建需求 → Main Bot/LOOP 驱动本机 coding CLI 在真实仓库干活 → 人工关口确认 → 完成回写。**CLI 矩阵逐个真机验证:claude -p / codex exec / opencode / DSH / pi**(上游 provider 层已覆盖 10 种 CLI,验证而非新写)。人工验收后进 Phase 2。
 
 ### Phase 2: 产品面裁剪
 
