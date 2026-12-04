@@ -35,6 +35,11 @@ looplite 是小团队的**派活方**:外部 code agent(claude code / codex / op
 | **D22** | **人工关口单路径:agent 提交 → 人审** | 用户裁决「agent 提交 + 人在 web 审」。不设两条路径,`submit_work_order` 置 `in_review`,web 审 | **新增** |
 | **D23** | **资源仓库三类资源统一版本化,工单领单时快照版本** | 用户裁决「需要版本锁定」。锁定版本号不够,必须锁住「工单 ↔ 资源版本」的绑定,否则工单期间仓库升级会让验收不可复现 | **新增** |
 | **D24** | **通知用拉取式,不做 IM 推送** | IM 推送需外部 provider(钉钉/飞书),属越界。v1 用 `list_work_orders` 返回「提及我的/指派我的」,agent 轮询 | **新增** |
+| **D25** | **流程指标底座改为工单事件与节点流转,不依赖 run 表** | A1 删 run 模型后,`WorkflowMetricsFor` 无从聚合。指标口径改为:节点耗时、关口退回次数、验收不通过率、工单周期,全部由 `work_order_events` + `work_order_acceptance_results` 派生 | **新增** |
+| **D26** | **工单锁定 FlowTemplateVersion** | 模板会被自优化改动(A8),不锁版本则在途工单的验收基准漂移。与 D23 资源版本锁同理 | **新增** |
+| **D27** | **流程模板库六条模板:三条交付模板 + 三条研发活动模板** | 用户要求「流程开发流程、测试流程、缺陷修改流程都得有」。上游三条按交付物形态划分,用户三类按研发活动类型划分,不是同一维度,并列保留 | **新增** |
+| **D28** | **自优化风险判定用规则引擎(结构化 diff),不用模型自评** | 模型自判风险等于给模型绕过人工关口的钥匙。风险等级由模板 diff 比对计算,代码实现,与模型输出无关 | **新增** |
+| **D29** | **低风险自动生效 + 高风险人工确认** | 用户裁决。配套四条硬约束(样本门槛/观察期回滚/频率上限/留痕)+ 劣化判定标准,缺一则自动生效不成立 | **新增** |
 
 ## 四域归属(监督核验口径)
 
@@ -82,9 +87,18 @@ type WorkOrder struct {
     Requirement string `json:"requirement"`
     // IssueID 关联来源需求,可空(定时生成的工单无需求来源)。
     IssueID string `json:"issueId,omitempty"`
+    // ParentIssueID 指回缺陷工单所修的缺陷来源工单(缺陷修改流程用)。
+    ParentIssueID string `json:"parentIssueId,omitempty"`
+    // SourceWorkOrderID 指回产出本工单输入的上游工单(测试失败判定 → 缺陷修改)。
+    SourceWorkOrderID string `json:"sourceWorkOrderId,omitempty"`
+    // RelatedWorkOrderIDs 是关联工单(被测对象等),便于跟踪链不断。
+    RelatedWorkOrderIDs []string `json:"relatedWorkOrderIds,omitempty"`
     // FlowTemplateID/FlowNodeID 是流程模板实例与当前节点。
     FlowTemplateID string `json:"flowTemplateId,omitempty"`
-    FlowNodeID     string `json:"flowNodeId,omitempty"`
+    // FlowTemplateVersion 锁定模板版本。模板会被自优化改动(D24/A8),
+    // 不锁版本则在途工单的验收基准会随模板漂移。
+    FlowTemplateVersion int `json:"flowTemplateVersion,omitempty"`
+    FlowNodeID         string `json:"flowNodeId,omitempty"`
     // Resources 是领单时刻的资源版本快照(版本锁定,D23)。
     Resources  []WorkOrderResource `json:"resources,omitempty"`
     // Acceptance 是结构化验收条件,逐条可判定。
@@ -114,6 +128,31 @@ type WorkOrderResource struct {
     Type    string `json:"type"`    // cli_config | skill | mcp_server
     ID      string `json:"id"`
     Version int    `json:"version"` // 领单时锁定的版本
+}
+
+// NodeSnapshot 是领单时当前节点的快照:agent 靠它知道「这一步要做什么、
+// 做到什么算完」。模板被自优化改动后,在途工单仍按快照执行。
+type NodeSnapshot struct {
+    NodeID string `json:"nodeId"`
+    Name   string `json:"name"`
+    Type   string `json:"type"` // agent, approval
+    // RolePrompt 是绑定角色的引导文本。
+    RolePrompt string `json:"rolePrompt,omitempty"`
+    // NodePrompt 是节点级附加引导;TaskPrompt 是关口要人确认什么。
+    NodePrompt string `json:"nodePrompt,omitempty"`
+    TaskPrompt string `json:"taskPrompt,omitempty"`
+    // Acceptance 是该节点的验收条件(逐条可勾选),实例化进工单 Acceptance[]。
+    Acceptance []AcceptanceItem `json:"acceptance,omitempty"`
+    // RequiredResources 是该节点所需资源(与工单 Resources 求交集后返回)。
+    RequiredResources []ResourceRef `json:"requiredResources,omitempty"`
+    // RemainingGates 是后续待过的人工关口(节点名+要人确认什么)。
+    RemainingGates []RemainingGate `json:"remainingGates,omitempty"`
+}
+
+type RemainingGate struct {
+    NodeID     string `json:"nodeId"`
+    Name       string `json:"name"`
+    TaskPrompt string `json:"taskPrompt,omitempty"`
 }
 
 type WorkOrderOutput struct {
@@ -256,7 +295,7 @@ type ResourceVersion struct {
 |---|---|---|
 | `list_work_orders` | `status?, projectId?, flowTemplateId?, assignedToMe?, mentionsMe?, limit?` | `[]WorkOrder` + 计数 |
 | `get_work_order` | `id` | `WorkOrder` + `comments` + `events` + `acceptanceResults` + `resources` |
-| `claim_work_order` | `id, expectedVersion` | `WorkOrder`(含 `Resources` 版本快照)+ 资源内容清单 |
+| `claim_work_order` | `id, expectedVersion` | `WorkOrder` + `nodeSnapshot`(`NodeSnapshot`:节点角色引导/节点级验收条件/所需资源/剩余关口)+ 资源内容清单 |
 | `update_work_order` | `id, expectedVersion, action, body?, outputs?, acceptanceResults?, comment?, mentions?` | `WorkOrder` + 新 `version` |
 | `submit_work_order` | `id, expectedVersion, acceptanceResults[]` | `WorkOrder` |
 | `list_resources` | `type?, id?, version?` | `[]ResourceVersion` |
@@ -294,7 +333,12 @@ POST   /api/work-orders/:id/review      人工关口:approve|reject + 逐条判�
 POST   /api/work-orders/:id/watchers    关注/取关
 GET    /api/resources                   资源仓库目录
 POST   /api/resources                   发布新版本
+GET    /api/workflow-template-proposals            列模板变更建议(A8)
+GET    /api/workflow-template-proposals/:id        读一条建议(含依据指标快照、判定规则命中项)
+PUT    /api/workflow-template-proposals/:id        人工裁决:采纳|否决 + 裁决意见(A8,仅高风险建议需走)
 ```
+
+**A8 生效路径**:高风险建议只能经 `PUT /api/workflow-template-proposals/:id` 人工裁决后生效;低风险建议由规则引擎(`ClassifyRisk`,纯函数)判定后**自动生效**并落「自动生效」状态,LLM 客户端本身不写任何模板版本。
 
 ---
 
@@ -306,8 +350,10 @@ POST   /api/resources                   发布新版本
   连带删除依赖它们的 httpapi 文件(assistant_* 全部、run_*、runner_*、workspace_*、stream、space_lanes、catalog 的 executor 部分、executor_models、clarify_session、cli_models_probe 等);domain 中仅被它们使用的模型随之删除(runs/run/agent 的大部分字段、sandbox profile、artifact blob、observability 等);`tasks` 表与 `TasksRepo` 一并删除(D20)。
   **验收(可判)**:
   1. `go build ./... && go vet ./...` 绿。
-  2. `grep -rn "looplite/internal/runtime\|looplite/internal/engine" --include="*.go" .` 输出为空;若非空,证据包须逐条列出 `文件:行号 + 理由`,未列入清单的残留引用即为不通过。
-  3. 规格一至五涉及的模型与接口名(`WorkOrder`,`WorkOrderComment`,`WorkOrderEvent`,`AcceptanceResult`,`WorkOrderWatcher`,`ResourceVersion`,`ResourceRef`,`AcceptanceItem`,`WorkOrderOutput`,`WorkOrderReview`,`WorkOrderResource`)在 `internal/domain` 中全部存在且无 `run`/`sandbox` 字段依赖。
+  2. `grep -rn "looplite/internal/runtime\|looplite/internal/engine" --include="*.go" .` 输出为空;若非空,证据包须**逐条列出 `文件:行号` + 理由**,未列入清单的残留引用即为不通过。
+     证据包一律以「文件:行号」逐条列,不以汇总计数作准(避免口径争议)。
+  3. 规格一至五涉及的模型与接口名(`WorkOrder`,`WorkOrderComment`,`WorkOrderEvent`,`AcceptanceResult`,`WorkOrderWatcher`,`ResourceVersion`,`ResourceRef`,`AcceptanceItem`,`WorkOrderOutput`,`WorkOrderReview`,`WorkOrderResource`,`NodeSnapshot`)在 `internal/domain` 中全部存在且无 `run`/`sandbox` 字段依赖。
+  4. **硬约束一**:`internal/runtime` 整包删除后,树内**不存在任何** provider / 协议层 / 沙箱 / agent 驱动残留(以 `grep -rniE "provider|protocol|sandbox|AgentCLI"` 抽查 `internal/` 与 `cmd/` 下的非测试文件,命中项须逐条列 `文件:行号` + 理由)。自优化所需的 LLM 通道是 A8 新建(`internal/llm`),与 runtime **无复用关系**。
   规模:XL(文件数 >200)
 
 - [ ] **Task A2: 删 managedcli / gatemcp / gitwork / procwatch + schedule 的执行器耦合部分 + cmd/looplite-gate-mcp**
@@ -322,11 +368,14 @@ POST   /api/resources                   发布新版本
 - [ ] **Task A3: 抽 internal/workflow(流程域最小内核)**
   从 domain/workflow.go + domain/verification.go 抽出:WorkflowDefinition/Node/Edge/VerificationGate、模板 CRUD、条件路由的**纯判定**函数(无执行)、关口状态。加入 `NextStatus(from, action)` 状态机纯函数。
   **验收**:workflow 包不 import runtime/engine/repo;`NextStatus` 与路由纯函数有单测,覆盖全部合法迁移与至少 3 条非法迁移。
+  **增补验收(R2/A7 前置)**:workflow 域须能表达**节点级验收条件**(不只是节点定义)——即 `WorkflowNode` 上可挂逐条可勾选的验收条件,并可实例化为工单的 `AcceptanceItem[]`。否则 A7 的三类模板无处安放。
+  **增补验收(D27/A8 前置)**:workflow 域须能表达**模板版本**,以便工单锁定 `FlowTemplateVersion`(D26)与 A8 的发布新版本/保留旧版本。
   规模:M
 
 - [ ] **Task A4: 工单模型 + 状态机 + CAS 认领 + 协同面七件套**
-  落地规格一、规格二:`WorkOrder` 模型 + `work_orders` 表 + `WorkOrderRepo`;状态机动作经 `internal/workflow.NextStatus` 判定;认领用 `UPDATE ... WHERE id=? AND status='open' AND version=?` 保证单领;讨论串/事件时间线/验收判定/产出/交接/阻塞/关注者七张表的 repo 与 httpapi 接口。
+  落地规格一、规格二:`WorkOrder` 模型 + `work_orders` 表 + `WorkOrderRepo`;状态机动作经 `internal/workflow.NextStatus` 判定;认领用 `UPDATE ... WHERE id=? AND status='open' AND version=?` 保证单领;讨论串/事件时间线/验收判定/产出/交接/阻塞/关注者七件套的 repo 与 httpapi 接口。
   **验收**:并发认领测试(双客户端同时领同一工单,只一个成功,另一个收到版本冲突);状态机非法迁移测试;评论与事件随状态变更自动落时间线。
+  **「七件套」的落地载体(可判,勿写成「七张表」)**:5 张表(`work_order_comments` / `work_order_events` / `work_order_acceptance_results` / `work_order_outputs` / `work_order_watchers`)+ 1 个工单字段(`WorkOrder.Outputs` 为产出快照冗余)+ 1 个状态(`blocked` 表示阻塞,承载在 `WorkOrder.Status` 而非独立表)。交接与阻塞提问复用 `work_order_events` 的 `handoff` 事件类型与评论串,不另设表。
   规模:L
 
 - [ ] **Task A5: 资源仓库三件套 + 版本锁定 + 接口按规格五落地**
@@ -338,6 +387,62 @@ POST   /api/resources                   发布新版本
   定时规则 CRUD + 到点生成工单;cmd/agentflow → cmd/looplite;cmd/agentflow-mcp → cmd/looplite-mcp;CLI 薄壳按规格五。
   **验收**:配置一条 cron,到点在池中出现一条 `open` 工单且资源版本已快照;CLI 能列出并领取工单。
   规模:M
+
+- [ ] **Task A7: 流程模板库(六条模板:三条交付 + 三条研发活动)**
+  **维度关系**:上游三条种子(generic-product-delivery / generic-frontend-delivery / generic-backend-delivery)按**交付物形态**划分;本卡三类按**研发活动类型**划分。两者不是同一维度,不互相替代,并列保留,共六条。
+  1. 模型沿用 `domain.WorkflowDefinition`(节点/边/条件/关口/需求声明),种子落 `generic_templates`,与三条交付模板同表。
+  2. 三类模板的节点序列与关口(角色 + 节点级验收条件 + 所需资源):
+     - **开发流程**:需求澄清 → 方案设计 → 实现 → 自检与单测 → 人工关口(交付确认)→ 完成
+     - **测试流程**:测试计划 → 用例与脚本 → 执行 → 结果判定 → 人工关口(测试报告)→ 完成
+     - **缺陷修改流程**:缺陷复现 → 定位 → 修复 → 回归验证 → 人工关口(关闭)→ 完成
+  3. 每条模板声明:各节点角色与引导文本(`NodePrompt`/`TaskPrompt`)、**节点级验收条件**(逐条可勾选)、所需资源(CLI 配置/skills/MCP 定义)、前置依赖(`domain.WorkflowRequirement`)。
+  4. 节点级验收条件在工单实例化时进入 `WorkOrder.Acceptance[]`,供 agent 自评与人工逐条判定;agent 回写复用 D21 已有的 `AcceptanceResult` 载体。
+  5. **缺陷修改流程的输入来源**:缺陷来自测试流程的失败判定,不是凭空需求。故工单模型补关系字段(`ParentIssueID` / `SourceWorkOrderID` / `RelatedWorkOrderIDs`,见规格一),使缺陷修改工单能指回它修的缺陷与被测对象,跟踪链不断。
+  6. **验收(可判)**:三类模板各建一工单 → agent 领活拿到的工单含节点引导与节点级验收条件 → 回写逐条自评 → 人工关口逐条判定 → 完成,三类各走一遍。断言:`claim_work_order` 返回的 `nodeSnapshot.acceptance` 非空且与模板节点声明一致。
+  规模:L
+
+- [ ] **Task A8: 流程自优化闭环(接入大模型;低风险自动生效 + 高风险人工确认)**
+  **边界(先定死,不重蹈 runtime 旧账)**:自优化属流程域的辅助决策,产出是「模板变更建议」,**不是**替 agent 干活、**不**代替工单执行。looplite 不因此获得任何执行能力。
+  **生效闸门(按用户裁决,原「必须人工确认后才发布」作废)**:低风险改动**自动生效**,高风险改动**人工确认**后生效。
+
+  **一、风险判定必须是规则引擎,不是模型自评**
+  若由大模型自判「这个改动低风险」,模型会把高风险改动标成低风险来绕过人工关口,闸门形同虚设。因此风险等级**由模板 diff 的结构化比对计算**,代码实现,与模型输出无关。判定输入:模板旧版本与新版本的结构化 diff(节点集合、节点顺序、关口、验收条件条目、资源依赖、适用范围)。
+
+  **低风险(可自动生效)——白名单,不在白名单的一律高风险**:
+  1. 节点引导文本(`NodePrompt`/`TaskPrompt`)的措辞改写:不新增删除节点、不改验收条件、不动关口。
+  2. 验收条件的表述细化:条目数量不变,且每条的判定依据(判定什么算通过)不变。
+  3. 节点顺序调整:调整后任一验收条件的依赖关系与关口位置不变。
+  4. 节点的描述、标签、备注等非判定性元数据。
+
+  **高风险(必须人工确认)——命中任一条即为高风险**:
+  1. 关口(`VerificationGate`)的数量、位置、判定条件变化。
+  2. 验收条件条目增删,或任一条目的判定依据变化。
+  3. 所需资源变化:新增或移除 CLI 配置、skills、MCP 服务定义。
+  4. 状态机动作集或流转规则变化。
+  5. 模板适用范围变化(SOPLane 绑定、适用场景描述)。
+
+  **二、自动生效的配套约束(缺任一条则自动生效不成立)**:
+  1. **样本门槛**:观察期指标样本不足的模板一律走人工确认。门槛 = 最近 **20 个**完成工单中至少 **15 个**有完整事件序列;不足 15 个则走人工确认。理由:小团队单模板一周也就跑几个单,样本过少时退回率类指标方差极大,自动判定的误判成本高于人工确认成本。
+  2. **观察期与回滚**:自动生效后进入观察期 = **10 个完成工单或 14 天,取先到者**。期内指标劣化则**自动回滚**到上一版本,回滚动作自动执行并留痕。理由:节点耗时受单复杂度影响大,10 单可把噪声压到可辨;14 天兜底防止低频模板永远观察不完。
+  3. **频率上限**:单模板**每 7 天最多 1 次**自动生效(滚动窗口)。理由:模型可能反复试错,把流程改坏;7 天间隔让每次改动都有完整的观察期。
+  4. **留痕**:自动生效的变更同样落 `workflow_template_proposals`,状态区分「自动生效」与「人工确认」,记提出时间、依据指标快照、**判定规则命中项**、生效版本、回滚记录。人工随时可查、可回滚。
+  5. **劣化判定标准**:命中任一条即判劣化并触发回滚 —— ①节点耗时中位数上升 **≥ 30%**(且该期样本 ≥ 8);②关口退回率上升 **≥ 10 个百分点**;③验收不通过率上升 **≥ 10 个百分点**。
+
+  **三、落地内容**:
+  1. 新建 `internal/llm`:最小 LLM 客户端(HTTP 调用 + 超时 + 失败降级 + 凭据走 credcrypt,配置项 provider/baseURL/model)。仅两个用途:生成模板变更建议、生成评估说明。**禁止**从 `internal/runtime` 复活 provider/协议层/沙箱相关代码作为「以后可能用」——那属越界。A1 照原样开,不因本卡回退。
+  2. 建议记录实体 `workflow_template_proposals`:模板 id、建议 diff、依据指标快照、提出时间、状态(待审/**自动生效**/已采纳/已否决)、**判定规则命中项**、裁决人、裁决意见、生效版本、回滚记录。**不可变留痕**。
+  3. **风险规则引擎**:纯函数 `ClassifyRisk(old, new domain.WorkflowDefinition) RiskVerdict`,输入结构化 diff,输出 `{Level: low|high, HitRules: []string}`。与模型输出严格分离,放在 `internal/workflow`(流程域),不 import llm。
+  4. 指标底座:以工单事件与节点流转为准(节点耗时、关口退回次数、验收不通过率、工单周期),**不依赖**将删除的 run 表(D25)。
+  5. **评估闸门**:建议先做**离线评估**——以历史同类工单为样本,对比改动前后的预期关口数、周期、退回率并给出结论;评估通过后方可进入生效判定(低风险自动生效 / 高风险待人工确认)。
+  6. **模板版本**:发布生成新的模板版本,旧版本保留可回滚;在途工单锁 `FlowTemplateVersion`(D26),不随新版本漂移。
+  7. 规格五补出口:web 侧列建议与裁决建议的端点(`GET/PUT` 建议状态)。**高风险**建议只能经人工裁决生效;**低风险**建议由规则引擎判定后自动生效并落「自动生效」状态。
+
+  **四、验收(可判,至少四条)**:
+  1. 构造一条低风险改动(改节点引导措辞)→ 生成建议 → 规则判定为低风险 → 自动生效 → 生成新版本 → 新工单领到新版本。
+  2. 构造一条高风险改动(改验收条件判定依据)→ 规则判定为高风险 → 进入人工确认 → **未确认时不得生效**;人工确认后才生效。
+  3. 构造一次自动生效后的劣化场景 → 触发自动回滚到上一版本 → 回滚记录可查。
+  4. **规则引擎与模型输出分离的证据**:`ClassifyRisk` 是纯函数,单测覆盖上述 **5 类高风险判定**与 **4 类低风险判定**(共 9 条规则),单测不依赖 llm 包。
+  规模:L
 
 - [ ] **Checkpoint A(新定位里程碑)** —— 出口标准:
   1. 外部 agent 经 MCP/CLI 领活 → 回写进度 → 提交 → 人工关口 → 完成,链路闭环(至少一种真实 agent 验证)。
@@ -368,12 +473,16 @@ POST   /api/resources                   发布新版本
 | 工单与 Issue 双池造成前端/种子两套对象 | 中 | Issue 瘦身为需求来源;工单板只显示工单,需求池只显示 Issue;D20 写死关系 |
 | 定时机制被误当残留删掉 | 中 | D19 已把「生成工单」与「派给执行器」拆开;A2 验收第 4 条专门查 `internal/cronexpr` 与 `Dispatcher` 标识符 |
 | 现有 186 个测试失败混淆新删除的回归 | 中 | 删除后重写受影响测试;以「能编译 + 关键路径有测试」为基线 |
+| 自优化把流程改坏(模型建议降级把关) | 高 | 风险判定用规则引擎非模型自评(D28);白名单外的改动一律高风险;配套样本门槛/观察期回滚/频率上限/留痕四条硬约束 + 劣化判定标准(D29) |
+| 规则引擎判错风险等级(漏判高风险) | 高 | 判定输入是结构化 diff 而非自由文本;五类高风险逐条列明并各有单测;不确定时一律归高风险 |
+| A8 的 LLM 通道被当成执行能力复活 | 中 | `internal/llm` 仅两个用途(生成建议/生成评估说明);禁止复用 runtime 的 provider/协议层/沙箱;A1 验收第 4 条专门抽查残留 |
 
 ## Open Questions
 
 1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前按仅链接 + preview 预览设计)
 2. 人工关口的逐条判定,是否允许 agent 侧只读回看人的驳回意见?(当前:可读,经评论串)
-3. 定时规则是否需要限制同一模板的生成速率(防刷工单)?(当前不限)
+3. 定时规则是否需要限制同一模板的生成速率(防刷工单)?(当前:不限)
+4. A8 的 LLM 走哪个 provider 与端点?(当前:`internal/llm` 抽象 provider/baseURL/model,凭据走 credcrypt,具体 provider 待定)
 
 ## 验证命令基线
 
