@@ -24,12 +24,13 @@
   - 复核修正:agent 5 处偏离均为正确判断(gate_bind/gate_submit=通用验证关口、clarify_mcp=需求澄清流、integrate=无MR交付合并、legacy_handoff=归档兼容、evolution_canary=诚实stub);我裁掉 evolution_replay 不可达回放入口
   - 遗留:全量测试 307 失败/~3714(8%),11/17 包红,engine/runtime/managedcli 撞 600s 默认超时 → Task 3.5
 - [ ] Task 3.5: 测试套件 Windows 硬化(新增,Checkpoint 0 前置)
-  - [ ] A 桶:已删功能残留测试(SSO/gongfeng/MR/evolution/knowledge/bot,~13+)
-  - [ ] B 桶:symlink 权限跳过 helper(52 个文件用 os.Symlink,EPERM 时 t.Skip)
+  - [x] A 桶:已删功能残留测试——2026-12-04 删 6 处(SSO 注册选项 x2、localhost SSO 重定向、工蜂 OAuth 通知整文件、公共目录 MR 门禁 x2);git_token_verify 属保留功能不删(归 F 诊断)
+  - [ ] B 桶:symlink 权限跳过 helper(52 个文件用 os.Symlink,EPERM 时 t.Skip)——子 agent 执行中
   - [ ] C 桶:docker 缺席跳过 helper(~20;Task 6 删 docker 沙箱时这些测试随功能删除)
   - [ ] D 桶:进程树/信号 unix 语义测试平台标注
   - [ ] E 桶:~20 个挂起型失败逐个诊断(疑 Windows 进程等待/管道死锁,撞 600s 包超时的根因)
-  - [ ] F 桶:web/node 测试(引用已删资产 + native-chat 占位)
+  - [ ] F 桶:web/node 测试——2026-12-04 根因修复:appBundlePath 返回正斜杠路径(JS 字符串吃反斜杠),web 包 30→5 失败;剩余 5 个中 3 个是 CRLF(归 G)、1 个 native-chat 占位(Task 9 构建后消)、1 个待诊断
+  - [ ] G 桶(新发现):工作树 CRLF 归一——953 个文本文件工作树 CRLF(仓库存 LF 正确),致精确匹配测试失败(public_catalog/toast/assets 样式等);方案:.gitattributes `* text=auto eol=lf` + 强制重检出;须在 B 桶 agent 完工提交后做,避免踩踏
   - 验收:`go test ./... -p 1` 全绿或仅剩带 issue 标注的已知跳过
 - [ ] Task 4: SQLite 主通路 + 种子
   - [ ] repo.Open 加 sqlite 分支(env `LOOPLITE_DB`),MySQL 默认关闭

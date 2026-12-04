@@ -16,6 +16,7 @@ import (
 
 	"looplite/internal/domain"
 	"looplite/internal/repo"
+	"looplite/internal/testutil"
 )
 
 type cvSPreviewHost struct {
@@ -487,6 +488,7 @@ func TestPreviewArchiveAndServe(t *testing.T) {
 }
 
 func TestArchiveRejectionMatrix(t *testing.T) {
+	testutil.RequireSymlink(t)
 	workspace := t.TempDir()
 	dist := filepath.Join(workspace, "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
