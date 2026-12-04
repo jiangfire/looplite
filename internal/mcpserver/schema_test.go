@@ -1,9 +1,9 @@
 package mcpserver
 
 import (
-	"looplite/internal/application"
 	"encoding/json"
 	"fmt"
+	"looplite/internal/application"
 	"strings"
 	"testing"
 )
