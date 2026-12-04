@@ -16,10 +16,21 @@
   - 备注:preview 决策反转保留(产物预览是核心 UX);tracker 用户拍板全删
 - [ ] Task 3: 断链接线修复(编译错误驱动,含 Windows 平台拆分——从 Task 7 并入)
   - 勘测结论:150+ 文件引用被删包(大半是测试);httpapi 整删 knowledge*/evolution*/bot_*/notifications/gongfeng_oauth/clarify*/run_eval/assistant_workspace_mr/assistant_notification_report/git_http_credentials/git_token_verify;engine 摘 knowledge/observability/远程 runner 分支;cmd/main.go 摘 credcrypt/notification/tracker;schedule 摘 tracker;runtime 摘 command_binding/hooks/provider_codebuddy 的被删包引用
-  - [ ] 3a engine + repo
-  - [ ] 3b httpapi(server.go 装配、assistantHandlers 反向注入、cmd/main.go)
-  - [ ] 3c Windows 平台拆分(flock/Setpgid/Exec/Stat_t/O_NOFOLLOW/ECONNREFUSED,正确实现不做假 stub;knowledge/gitegress/runner 已删自动减面)
-  - 验收:`go build ./...` + `go vet ./...` 绿
+  - [x] 3a engine + repo
+  - [x] 3b httpapi(server.go 装配、assistantHandlers 反向注入、cmd/main.go)
+  - [x] 3c Windows 平台拆分(flock/Setpgid/Exec/Stat_t/O_NOFOLLOW/ECONNREFUSED,正确实现不做假 stub;knowledge/gitegress/runner 已删自动减面)
+  - 验收:`go build ./...` + `go vet ./...` 绿 —— 2026-12-04 达成,commit dc35232(已推 origin,SSH)
+  - 证据:build/vet/tidy 三绿(GOOS=windows go1.27.4);476 文件 +1086/-31051;83 文件删除;go.sum -95 行(IM SDK 等失依赖清理)
+  - 复核修正:agent 5 处偏离均为正确判断(gate_bind/gate_submit=通用验证关口、clarify_mcp=需求澄清流、integrate=无MR交付合并、legacy_handoff=归档兼容、evolution_canary=诚实stub);我裁掉 evolution_replay 不可达回放入口
+  - 遗留:全量测试 307 失败/~3714(8%),11/17 包红,engine/runtime/managedcli 撞 600s 默认超时 → Task 3.5
+- [ ] Task 3.5: 测试套件 Windows 硬化(新增,Checkpoint 0 前置)
+  - [ ] A 桶:已删功能残留测试(SSO/gongfeng/MR/evolution/knowledge/bot,~13+)
+  - [ ] B 桶:symlink 权限跳过 helper(52 个文件用 os.Symlink,EPERM 时 t.Skip)
+  - [ ] C 桶:docker 缺席跳过 helper(~20;Task 6 删 docker 沙箱时这些测试随功能删除)
+  - [ ] D 桶:进程树/信号 unix 语义测试平台标注
+  - [ ] E 桶:~20 个挂起型失败逐个诊断(疑 Windows 进程等待/管道死锁,撞 600s 包超时的根因)
+  - [ ] F 桶:web/node 测试(引用已删资产 + native-chat 占位)
+  - 验收:`go test ./... -p 1` 全绿或仅剩带 issue 标注的已知跳过
 - [ ] Task 4: SQLite 主通路 + 种子
   - [ ] repo.Open 加 sqlite 分支(env `LOOPLITE_DB`),MySQL 默认关闭
   - [ ] 启动仅靠 automigrate + Go 端种子(内置 LOOP/角色 JSON)
