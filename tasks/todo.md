@@ -1,0 +1,79 @@
+# looplite Todo(对应 tasks/plan.md)
+
+> 每完成一项勾选并在下方追加一行验证证据(命令 + 结果)。
+
+## Phase 0: 移植与编译恢复
+
+- [x] Task 1: 导入源码 + module/env 改名(looplite)——2026-12-04 完成
+  - [x] 复制源码(排除 .git/构建产物/local/third_party/e2e/webtest/deploy/.github),保留 LICENSE(Apache 项目协议 + licenses/LoopForge-LICENSE 保留 MIT 归属)
+  - [x] module `agentflow`→`looplite`,env `AGENTFLOW_`→`LOOPLITE_`(go 文件零残留)
+  - [x] go.mod 沿用上游依赖集(goproxy.cn 拉取);creack/pty 去留推迟到 Task 7
+  - 备注:上游从未在 Windows 编译过;web/native-chat 放占位符供 embed;robocopy 误删的 browser_assets/Dockerfile 已补
+- [x] Task 2: 删除外围包与外围前端文件——2026-12-04 完成(前端文件留给 Task 9)
+  - [x] 后端整包:knowledge/evolution/botinteraction/notification/preview?(保留!产物预览网关)/gongfeng/gitegress/runeval/runner/gatemcp/observability/auth(SSO)/tracker(交付通道全删,用户拍板)/deploy(bind-cli 遗产)
+  - [x] cmd:agentflow-runner、agentflow-gate-mcp、loopforge-account
+  - [x] engine 文件级:cloud_pool/evolution_*/gate_bind/gate_mr/gate_submit/integrate/legacy_handoff/runner_integrate(+各测试)
+  - 备注:preview 决策反转保留(产物预览是核心 UX);tracker 用户拍板全删
+- [ ] Task 3: 断链接线修复(编译错误驱动,含 Windows 平台拆分——从 Task 7 并入)
+  - 勘测结论:150+ 文件引用被删包(大半是测试);httpapi 整删 knowledge*/evolution*/bot_*/notifications/gongfeng_oauth/clarify*/run_eval/assistant_workspace_mr/assistant_notification_report/git_http_credentials/git_token_verify;engine 摘 knowledge/observability/远程 runner 分支;cmd/main.go 摘 credcrypt/notification/tracker;schedule 摘 tracker;runtime 摘 command_binding/hooks/provider_codebuddy 的被删包引用
+  - [ ] 3a engine + repo
+  - [ ] 3b httpapi(server.go 装配、assistantHandlers 反向注入、cmd/main.go)
+  - [ ] 3c Windows 平台拆分(flock/Setpgid/Exec/Stat_t/O_NOFOLLOW/ECONNREFUSED,正确实现不做假 stub;knowledge/gitegress/runner 已删自动减面)
+  - 验收:`go build ./...` + `go vet ./...` 绿
+- [ ] Task 4: SQLite 主通路 + 种子
+  - [ ] repo.Open 加 sqlite 分支(env `LOOPLITE_DB`),MySQL 默认关闭
+  - [ ] 启动仅靠 automigrate + Go 端种子(内置 LOOP/角色 JSON)
+  - 验收:空目录启动→自动建表→注册管理员→登录;`go test ./... -p 1` 全绿
+
+### Checkpoint 0:`looplite serve` 启动,web 可登录,需求列表空态正常 —— [ ] 人工确认
+
+## Phase 1: 去沙箱 + Windows
+
+- [ ] Task 5: local driver 解禁
+  - [ ] assets.go ValidateFrozenSandbox 去掉 local 拒绝分支
+  - [ ] ResolveSandboxDriver 加 windows→local;默认沙箱=local;UI 收敛「本机直跑」
+  - 验收:local profile 可保存、校验通过
+- [ ] Task 6: docker 专属调用点清零
+  - [ ] node_execute bindDockerWorkspace / workspace_preparation / sop_sandbox / sandbox_docker* / git_isolation 删改
+  - 验收:`grep -r "docker" internal/` 仅注释命中;agent 节点走 local 跑通
+- [ ] Task 7: Windows 平台适配
+  - [ ] syscall.Flock → 跨平台文件锁;pty unix-only 调用点 build tag 隔离
+  - 验收:Checkpoint 0 流程在 Windows 真机复跑无平台报错
+
+### Checkpoint 1(核心里程碑):无 Docker Windows 真机:建需求→agent 本机干活→人工确认→完成回写 —— [ ] 人工确认
+
+## Phase 2: 产品面裁剪
+
+- [ ] Task 8: Main Bot 提示词与审批简化(assistant.go:1304-1330;drafts→直接执行+人工关口)
+- [ ] Task 9: 前端外围视图清理(web rail 四视图 + settings 精简;chatbot 删 SopDesigner/AgentBrowser/WorkspaceIDE;需求页去 TAPD 入口)
+  - 验收:`npm --prefix chatbot test` + build 绿;console 无错误
+- [ ] Task 10: httpapi 外围路由收尾清理
+
+### Checkpoint 2:四核心视图 + 会话可用,核心流顺滑 —— [ ] 人工确认
+
+## Phase 3: 入口完备
+
+- [ ] Task 11: 认证简化(密码 + PAT;删 SSO 残留)
+- [ ] Task 12: MCP 网关瘦身(工具清单收敛;cmd/looplite-mcp stdio)
+- [ ] Task 13: CLI 薄壳(cmd/looplite:login/issues/runs)
+
+### Checkpoint 3(交付):agent 挂 MCP 领活干活回写全链路 + CLI 可用 —— [ ] 人工确认
+
+## Phase 4(二期,不实施)
+
+- [ ] runner 守护进程自动派发(「待派发」态)
+- [ ] Jira/禅道同步适配器 → 需求池
+- [ ] managedcli → 纯 PATH 查找
+
+## 待用户确认的开放问题
+
+1. LOOP 交付通道:保留 GitHub PR 适配器(建议)还是全删靠 gh CLI?
+2. 需求池附件存储:沿用本地盘(默认)还是进 DB?
+
+## 验证命令基线
+
+```bash
+go build ./... && go vet ./...
+go test ./... -p 1
+npm --prefix chatbot test && npm --prefix chatbot run build
+```
