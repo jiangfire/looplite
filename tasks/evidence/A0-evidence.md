@@ -19,10 +19,12 @@
 | A0 代码提交 | `eaa19cf` — `refactor(A0): 大删到骨架——删上游执行面与前端,保留面逐文件重写,上游逐字代码清零` |
 | 证据包提交 | `ca6d022` — `docs(A0): 补 A0 证据包与清单,记 A6 保留面落地偏差` |
 | 许可声明更正提交 | `de0f147` — `fix(A0): 按 Owner 裁决删除上游 MIT 声明,补路径无关的内容比对复核` |
+| 证据补记提交 | `d7dd8c5` — `docs(A0): 证据包补记推送结果与 origin tip` |
+| 归属列重排提交 | `e2aca11` — `docs(A0): 归属列按脚本当前输出重排,内容不变` |
 | 提交前 tip | `d8927500f60dcdedf368ee64f8e992c914aea0c0` |
 | origin tip(推送前) | `ec3a0c7394310d961bf05477a4a33068604a595b` |
-| 推送 | **已推送**:`git push origin main` 一次普通 push,`ec3a0c7..de0f147`(快进,非强推)。A4 拥有历史重写与强推;本次只把已落地的 commit 备份到远端 |
-| origin tip(推送后) | `de0f14726deb99fbf105718aa5d52534c93ac52b` —— 即上面的「许可声明更正提交」。本文件所在提交(证据补记)紧随其后,已一并推送,`git ls-remote --heads origin` 可查 |
+| 推送 | **已推送**,三次普通 push,全部快进(非强推):①`ec3a0c7..de0f147` ②`de0f147..d7dd8c5` ③`d7dd8c5..e2aca11`。A4 拥有历史重写与强推;本次只把已落地的 commit 备份到远端 |
+| origin tip(实测) | `e2aca1122ffc02000055d401b30b966957cc1440`,与本地 `main` 一致。实测命令 `git ls-remote --heads git@github.com:jiangfire/looplite.git` —— 该仓库的 fetch URL 是 https、push URL 是 SSH,本机 https 通道当时连接被重置,故校验走 push URL 的 SSH 通道。本文件所在提交紧随其后,一并推送 |
 | A0 diff 规模 | `eaa19cf`:2990 files changed, 7398 insertions(+), 737318 deletions(-) —— 其中 737318 行删除即本次大删;`de0f147`(许可声明更正 + 两个比对脚本):10 files changed, 512 insertions(+), 141 deletions(-) |
 
 > **上游代码仍存在于公开历史,尚未清除。**`07bab9c` 导入 commit 仍把上游 3066 文件 /
