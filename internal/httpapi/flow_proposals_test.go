@@ -7,38 +7,15 @@ package httpapi
 // own, what waits for a human, and that a new order binds the new version.
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"looplite/internal/domain"
-	"looplite/internal/llm"
 	"looplite/internal/repo"
 	"looplite/internal/workflow"
 )
-
-// fakeCompletionClient builds a configured LLM client over an endpoint that
-// answers every completion with one canned text.
-func fakeCompletionClient(t *testing.T, answer string) *llm.Client {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := json.Marshal(map[string]any{
-			"choices": []map[string]any{{"message": map[string]any{"content": answer}}},
-		})
-		_, _ = w.Write(raw)
-	}))
-	t.Cleanup(server.Close)
-	t.Setenv(llm.EnvBaseURL, server.URL)
-	t.Setenv(llm.EnvModel, "test-model")
-	client, err := llm.FromEnv(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return client
-}
 
 // walkTwentyDone runs twenty orders of one template version through the
 // whole loop, so the sample threshold clears for the proposal pipeline.
@@ -113,13 +90,16 @@ func TestProposalPipelineOverHTTP(t *testing.T) {
 		t.Fatalf("agent proposal creation: %d, want 403", status)
 	}
 
-	// A router whose LLM drafts the whitelisted wording change.
-	current, _ := store.FlowTemplate("test-flow")
-	reworded := current
-	reworded.Nodes = append([]domain.WorkflowNode(nil), current.Nodes...)
-	reworded.Nodes[0].RolePrompt = "按需求清单准备，完成后自跑构建"
-	draft, _ := json.Marshal(reworded)
-	proposalRouter := New(store, nil, fakeCompletionClient(t, string(draft)))
+	// A router whose model rewords the node brief when asked for a gentler
+	// wording: the double reads the template out of the request and chooses
+	// its own phrasing.
+	client, _ := fakeLLM(t,
+		draftRule("gentle", "温和", func(def *domain.WorkflowDefinition) {
+			def.Nodes[0].RolePrompt = "请按需求清单逐项准备，完成后先自检一遍构建再提交。"
+		}),
+		narrativeRule(),
+	)
+	proposalRouter := New(store, nil, client)
 	proposer := humanClient(t, proposalRouter, store, "lead")
 
 	// A fresh template has no history: the sample gate parks the proposal.
@@ -173,7 +153,7 @@ func TestProposalPipelineOverHTTP(t *testing.T) {
 	// A second ask during the cooldown cannot take effect on its own: the
 	// hard frequency limit parks it, and the human may still decline it.
 	status, answer = proposer.do(http.MethodPost, "/api/workflow-template-proposals",
-		map[string]any{"templateId": "test-flow", "instruction": "再改一次"})
+		map[string]any{"templateId": "test-flow", "instruction": "把引导语再改温和些"})
 	if status != http.StatusCreated {
 		t.Fatalf("create proposal in cooldown: %d %s", status, answer)
 	}
@@ -238,14 +218,16 @@ func TestHighRiskProposalWaitsForTheHuman(t *testing.T) {
 	_, store := newTestRouter(t)
 	published := seedFlow(t, store)
 
-	// The fake LLM adds an acceptance condition: judged high risk, and the
-	// offline evaluation flags the growth.
-	heavier := published
-	heavier.Nodes = append([]domain.WorkflowNode(nil), published.Nodes...)
-	heavier.Nodes[0].Acceptance = append(append([]domain.AcceptanceItem(nil), published.Nodes[0].Acceptance...),
-		domain.AcceptanceItem{ID: "w9", Title: "压测通过", Required: true})
-	draft, _ := json.Marshal(heavier)
-	proposalRouter := New(store, nil, fakeCompletionClient(t, string(draft)))
+	// The fake model adds an acceptance condition when asked for a load
+	// test: judged high risk, and the offline evaluation flags the growth.
+	client, _ := fakeLLM(t,
+		draftRule("load-test", "压测", func(def *domain.WorkflowDefinition) {
+			def.Nodes[0].Acceptance = append(def.Nodes[0].Acceptance,
+				domain.AcceptanceItem{ID: "llmtest-load-1", Title: "压测通过", Required: true})
+		}),
+		narrativeRule(),
+	)
+	proposalRouter := New(store, nil, client)
 	human := humanClient(t, proposalRouter, store, "lead")
 
 	walkTwentyDone(t, store, "test-flow", published.Version)
@@ -289,8 +271,9 @@ func TestProposalRollbackRefusesWhenTheTemplateMovedOn(t *testing.T) {
 	reworded := published
 	reworded.Nodes = append([]domain.WorkflowNode(nil), published.Nodes...)
 	reworded.Nodes[0].RolePrompt = "第二版的措辞"
-	draft, _ := json.Marshal(reworded)
-	proposalRouter := New(store, nil, fakeCompletionClient(t, string(draft)))
+	// The chain of this test never asks the model anything: the proposal is
+	// filed directly and the rest is decide and rollback.
+	proposalRouter := New(store, nil, nil)
 	proposer := humanClient(t, proposalRouter, store, "lead")
 
 	proposal, err := store.PutTemplateProposal(domain.TemplateProposal{
