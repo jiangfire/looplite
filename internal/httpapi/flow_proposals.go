@@ -181,8 +181,14 @@ func (h *flowHandlers) rollbackProposal(c *gin.Context) {
 // definition, the same template id, nothing else.
 const proposalDraftSystem = `You optimize the flow templates of a work dispatcher. You receive one flow template as JSON and one instruction. You answer with the complete revised flow template as one JSON object, nothing else: no prose, no markdown fence. Keep the template id unchanged. Never add, remove or re-judge acceptance conditions, gates or required resources unless the instruction demands it — such changes are graded high risk and wait for a human anyway.`
 
+// proposalDraftUser puts the stable part first and the variable part last:
+// the system prompt and the template JSON form a byte-identical prefix
+// across the drafts of one template, so a provider-side prompt cache
+// (OpenAI, DeepSeek, Moonshot — all prefix-based) hits it; only the
+// instruction at the tail is billed in full. The content is the same as it
+// ever was — only the order serves the cache.
 func proposalDraftUser(current, instruction string) string {
-	return "Instruction: " + instruction + "\n\nCurrent template:\n" + current
+	return "Current template:\n" + current + "\n\nInstruction: " + instruction
 }
 
 const proposalNarrativeSystem = `You write one short paragraph for a change record. You receive a flow template diff summary. State in plain sentences what the change touches and what the offline evaluation flagged, if anything.`

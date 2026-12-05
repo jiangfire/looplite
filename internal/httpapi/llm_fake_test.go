@@ -67,27 +67,38 @@ func narrativeRule() llmtest.Rule {
 	}
 }
 
-// instructionOf reads the instruction out of a drafting request. The
-// platform builds the user message as "Instruction: <text>" followed by the
-// current template (proposalDraftUser).
+// The platform builds the drafting user message as "Current template:\n" +
+// the template JSON + "\n\nInstruction: " + the instruction
+// (proposalDraftUser) — the stable part first, the variable part last, so a
+// provider-side prompt cache hits the prefix. The JSON locates first: the
+// platform marshals it with json.Marshal, which is one line with every
+// newline escaped, so the template is exactly the line after the prefix and
+// the first marker after that line is the real separator — an instruction
+// that carries the marker text itself still arrives whole.
+
+// instructionOf reads the instruction out of a drafting request.
 func instructionOf(user string) string {
-	const marker = "\n\nCurrent template:\n"
-	text := strings.TrimPrefix(user, "Instruction: ")
-	if at := strings.Index(text, marker); at >= 0 {
-		return text[:at]
+	const prefix = "Current template:\n"
+	const marker = "\n\nInstruction: "
+	if !strings.HasPrefix(user, prefix) {
+		return user
 	}
-	return text
+	if _, instruction, found := strings.Cut(user[len(prefix):], marker); found {
+		return instruction
+	}
+	return ""
 }
 
-// templateOfRequest reads the current template out of a drafting request.
+// templateOfRequest reads the current template out of a drafting request:
+// the single JSON line after the "Current template:\n" prefix.
 func templateOfRequest(user string) (domain.WorkflowDefinition, bool) {
-	const marker = "\n\nCurrent template:\n"
-	at := strings.Index(user, marker)
-	if at < 0 {
+	const prefix = "Current template:\n"
+	if !strings.HasPrefix(user, prefix) {
 		return domain.WorkflowDefinition{}, false
 	}
+	line, _, _ := strings.Cut(user[len(prefix):], "\n")
 	var def domain.WorkflowDefinition
-	if err := json.Unmarshal([]byte(user[at+len(marker):]), &def); err != nil {
+	if err := json.Unmarshal([]byte(line), &def); err != nil {
 		return domain.WorkflowDefinition{}, false
 	}
 	return def, true
