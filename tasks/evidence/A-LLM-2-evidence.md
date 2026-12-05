@@ -112,8 +112,11 @@ BYTE-IDENTICAL
 
 ## 7. CI
 
-本卡未改 workflow；现有三 job（sqlite / mysql / compare）随 push 复跑。
-结果回填：（push 后补 run id 与结论）
+本卡未改 workflow；现有三 job 随 push 复跑，run **47522955222** 一次全绿
+（sqlite ✓ / mysql ✓ / compare ✓），链接
+`https://github.com/jiangfire/looplite/actions/runs/47522955222`。
+两份 artifact 均已下载核对：业务链 7 行 + 标记行 + 自优化 8 行状态行两侧
+逐字相同，且与 A-LLM 卡记录逐字相同（自优化段）。
 
 ## 8. 纪律
 
