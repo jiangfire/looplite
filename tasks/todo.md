@@ -85,7 +85,7 @@
 
 ## Checkpoint A
 
-- [ ] Checkpoint A:①真实 agent 经 MCP/CLI 领活→回写→人工关口→完成闭环;②工单字段完整性;③多流程各一条;④定时生成一条
+- [x] Checkpoint A:①真实 agent 经 MCP/CLI 领活→回写→人工关口→完成闭环;②工单字段完整性;③多流程各一条;④定时生成一条 —— 有保留通过(监督独立复验,2026-12-05);四条实测见证据包 `tasks/evidence/checkpoint-A-walk.md`(MCP 7 工具全环 200 / 锁版本资源 D23 实证 / 两模板各走一条 / 定时件被 agent 领走完成)。保留项=构建回归,已修(`tasks/evidence/a4/` 两 helper 各挪独立子目录)并三绿;走查另修复 MCP PATCH 请求体 schema 缺陷(`fdc2c74`)。A4 backup 标记已于过线后删除(远端+本地)并补记
 
 ## 开放问题(等用户答案)
 

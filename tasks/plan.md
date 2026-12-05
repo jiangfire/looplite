@@ -641,7 +641,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Checkpoint A
 
-- [ ] **Checkpoint A**:①外部 agent 经 MCP/CLI 领活 → 回写 → 人工关口 → 完成,链路闭环(至少一种真实 agent 验证);②工单字段完整性(需求 + 逐条验收 + 流程模板 + 锁版本资源 + 逐条自评);③多流程各一条(至少两个不同流程模板各走一遍);④定时生成一条(非人工创建,被 agent 领走完成)。
+- [x] **Checkpoint A**:①外部 agent 经 MCP/CLI 领活 → 回写 → 人工关口 → 完成,链路闭环(至少一种真实 agent 验证);②工单字段完整性(需求 + 逐条验收 + 流程模板 + 锁版本资源 + 逐条自评);③多流程各一条(至少两个不同流程模板各走一遍);④定时生成一条(非人工创建,被 agent 领走完成) —— **有保留通过(2026-12-05,监督独立复验)**:卡面四条全部成立(监督自建环境与账号从头复走一遍,不采信走查包);唯一保留项是构建回归(`tasks/evidence/a4/` 两个 helper 同目录同包致 `main redeclared`),已修(各挪独立子目录,内容零改动)并实测 `go build/vet/test ./...` 三绿,监督复跑后收官。走查同时抓到并修复一个出口级缺陷:`internal/mcpserver/schema.go` 只给 POST/PUT 挂请求体 schema,PATCH 落分支外 → `update_work_order` 在 MCP 出口被整体拒绝(代理回写环断头),修复 + 钉子测试 `fdc2c74`。证据包 `tasks/evidence/checkpoint-A-walk.md`。
 
 ## Risks and Mitigations
 

@@ -16,7 +16,7 @@
 | 证据提交 | 本提交(`content_match.py` + 三清单 + 本文件,共 5 文件)——改写后第一个自有提交 |
 | 强推 | `git push --force origin main` 实测输出:`+ 100024d...4fb4d16 main -> main (forced update)`(SSH) |
 | 强推后 origin tip | `4fb4d16919665763ba1736b73d557b14229fd7b1` = 本地 main(`git ls-remote`(SSH) 实测原文见下) |
-| 备份标记 | `refs/tags/backup-pre-rewrite` → 指向**旧史** `100024d08354f56fed07330b00813a32898af8ea`(打在改写前、推远端在动刀前;强推 main 时**未**覆盖该标记);监督确认新历史可用后删除(远端 + 本地) |
+| 备份标记 | `refs/tags/backup-pre-rewrite` → 指向**旧史** `100024d08354f56fed07330b00813a32898af8ea`(打在改写前、推远端在动刀前;强推 main 时**未**覆盖该标记);**Checkpoint A 通过后已删除(远端 + 本地)**,删除实测:远端 `git push origin :refs/tags/backup-pre-rewrite` 输出 `- [deleted] backup-pre-rewrite`,删除后 `git ls-remote` 只余 `refs/heads/main`;本地 `git tag -d backup-pre-rewrite`(本地标记已被 filter-repo 重写到新史 `4fb4d16`,删的是重写后的重复引用,旧史对象本地本已随改写清除) |
 | 自有 commit 数 | 改写后 40 = Initial + import + **38 自有**(证据提交前);旧基线「10 个自有 commit,+5888/−34181」系 A0 期快照,作废,此后以 38 为准(监督已采) |
 
 ```
@@ -27,7 +27,7 @@ $ git ls-remote git@github.com:jiangfire/looplite.git
 100024d08354f56fed07330b00813a32898af8ea	refs/tags/backup-pre-rewrite^{}
 ```
 
-**GitHub 侧标注(照卡,如实)**:旧对象与旧引用不因强推立即物理清除——`refs/tags/backup-pre-rewrite` 刻意保留旧史指针直至确认;GitHub 侧缓存的旧 commit 须等其 GC 或联系支持处理,本包不宣称「已彻底清除」。
+**GitHub 侧标注(照卡,如实)**:旧对象与旧引用不因强推立即物理清除——`refs/tags/backup-pre-rewrite` 刻意保留旧史指针直至确认;**该标记已于 Checkpoint A 通过后删除(远端 + 本地,见第 1 节实测),此后旧史在远端不再有引用**;GitHub 侧缓存的旧 commit 仍须等其 GC 或联系支持处理,本包不宣称「已彻底清除」。
 
 ---
 
@@ -148,4 +148,4 @@ git rev-list --objects --all | wc -l                    # 615
 1. **defect-fix-flow 真机走查进行中**(Checkpoint A 前置):走查环境已搭(临时 SQLite + 迁移 1~7 + 走查账号,账号引导经临时 worktree 辅助工具,已归档非入库);走查本体在本包提交后继续并随 Checkpoint A 报。
 2. **MySQL 真机验证**:本机无 MySQL(无客户端/服务/进程),按监督既定分支升级 Owner 拍板(D3 降级 SQLite-only vs 提供 MySQL 环境补验)。
 3. **LLM 真 provider 端点真机演示**:配置面已按 Owner 裁决核一致,待端点定后走一条真实「提出→判定」。
-4. **backup-pre-rewrite 标记删除**:待监督确认新历史后执行(远端 + 本地),删除后补一行记录。
+4. **backup-pre-rewrite 标记删除**:**已完成**(2026-12-05,Checkpoint A 有保留通过后)——远端 `git push origin :refs/tags/backup-pre-rewrite` 实测 `- [deleted] backup-pre-rewrite`,删除后远端 `git ls-remote` 只余 `refs/heads/main`;本地 `git tag -d backup-pre-rewrite` 同样已删(本地标记在改写时已被 filter-repo 重写到新史 `4fb4d16`,旧史对象本地本已清除)。
