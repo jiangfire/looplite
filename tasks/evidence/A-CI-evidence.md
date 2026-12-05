@@ -222,6 +222,30 @@ the binary served the chain: status=done version=6 events=claim,start,submit,app
 终态 `done`、版本 `6`、事件序列 `claim,start,submit,approve`、验收判定 2 条
 (agent 自评 + 人工判定)、产出 1 条、关口结论 `approved`。
 
+### 7.2 CI 实测(run `47510262329`,全绿;本卡的收官运行)
+
+链接:`https://github.com/jiangfire/looplite/actions/runs/47510262329`
+提交:`bb468a0`(前面两笔:`f4d1f40` 载荷列改 longtext、`f340e30` 长度下界落库)
+三个 job:`the chain on sqlite` ✓ / `the chain on mysql` ✓ / `the two runs agree` ✓
+
+这一跑把本卡最后三件事都验掉了:
+
+```
+the chain on mysql	the schema the service builds for itself is the schema the scripts install
+    --- PASS: TestTheMySQLSchemaOfTheServiceMatchesTheScripts (0.21s)   ← 逐字比类型:longtext 与脚本一致了
+the chain on sqlite	the schema the service builds for itself is the schema the scripts install
+    --- PASS: TestTheSQLiteSchemaOfTheServiceMatchesTheScripts (0.06s)   ← 同一验收补上 SQLite 侧
+the chain on mysql	the upload race runs many times over
+    ok  looplite/internal/preview  2.680s                                 ← 上传竞态跑 300 次
+the chain on sqlite	the upload race runs many times over
+    ok  looplite/internal/preview  2.379s                                 ← 同上
+```
+
+中间那次红(`47508290088`)是本卡新加的逐字类型断言第一跑就照出的漂移:MySQL
+脚本的载荷列写 longtext,服务自建出来是 text(行模型标 `type:text`,gorm 的 MySQL
+驱动把自定义类型原样落 DDL)。处置见第 13 节与提交 `f4d1f40`;修完那一跑
+(`47509472920`)与本跑(`47510262329`)都全绿。
+
 
 ## 8. 本地已验 / 未验(边界说清)
 
@@ -464,3 +488,101 @@ DSN 形态就是 `user:pass@tcp(127.0.0.1:<映射端口>)/looplite`,`parseTime=t
 4. **`schema_migrations` 表不在 schema 对比范围内**:它是运行器的账本,不是平台
    schema 的一部分,对比时两边都排除(已在代码里写明理由)。
 5. **LLM 真端点仍等 Owner**:与本卡无关,下一张卡。
+
+## 13. 监督复审(ORCA_SESSION_ID:85B2FDE3…):逐条处置
+
+监督核过 models.go 的 longtext 裁法成立,但**驳回了第五节的长度口径**,并给了
+三条新要求。逐条处置如下。
+
+### 13.1 长度口径:从「取行模型声明的 size」改成「取实际值形态」
+
+**监督的理由**:行模型的一个笔误会直接变成数据截断——模型与脚本互相担保,模型
+写错时两边一起错,谁也照不出谁。这个驳回成立:原口径下「服务自建 == 脚本装」
+这条验收是**自己担保自己**,不是独立检查。
+
+**处置**:下界由实际值形态定义,写进 `migrations/dialect-notes.md` 的表里。表就是
+**可执行的门**:`parity_test.go` 读这张表,断言
+
+- 脚本里的 `varchar(N)` ≥ 下界(逐列,MySQL 脚本;SQLite 的列没有长度,天然满足);
+- 行模型里的 `size` ≥ 下界(逐列,读 `internal/repo/models.go` 的 tag——SQLite
+  驱动把所有字符串写成 `text`,模型声明的宽度在库面上看不见,只能读它写在哪)。
+
+表的行:
+
+| 列 | 下界 | 依据 |
+|---|---|---|
+| `id` | 64 | 调用方给的 id(验收条件、产出、评审、节点快照、资源绑定、计划规则、工单预览):契约未限长,平台也不裁剪 |
+| `work_orders.id` | 32 | `NewWorkOrderID()` = `wo-%013d-%04d`,恒 21 字符 |
+| `api_tokens.id` | 32 | `tok-` 加 16 位十六进制,恒 20 字符 |
+| `work_order_comments.id` | 32 | `newCollabID("comment")`,恒 29 字符 |
+| `work_order_events.id` | 32 | `newCollabID("event")`,恒 27 字符 |
+| `workflow_template_proposals.id` | 32 | `newCollabID("proposal")`,恒 30 字符 |
+| `preview_sessions.id` | 40 | `ps-` 加 16 字节随机数的十六进制,恒 35 字符 |
+| `login_name` / `chinese_name` | 128 | 登录名与中文名,被唯一索引 |
+| 装登录名的九列(`author`、`claimed_by`、`actor`、`reviewer`、`proposed_by`、`decided_by`、`published_by`、`watcher`、`disabled_by`) | 128 | 与 `login_name` 同宽:同一个值在两个列里宽度不同,MySQL 上就是一个装得进另一个装不进 |
+| `status` / `type` / `kind` / `judge` / `verdict` / `author_kind` / `decision` / `platform_role` | 32 | 短枚举 |
+| `node_id` / `flow_node_id` | 32 | 节点标识,形如 `pd-clarify` |
+| `flow_template_id` / `template_id` / `resource_id` / `project_id` | 128 | 模板、资源、项目标识,被主键或索引引用 |
+| `title` | 255 | 标题 |
+| `token_hash` / `upload_token_hash` | 64 | sha256 的十六进制,长度由算法定死 |
+
+监督给的八行照抄;另按代码核出的实际形态补了几行(协同 id 与预览会话 id 的实际
+长度、装登录名的九列、另两个 sha256 列)。
+
+**按表落宽的行模型与 MySQL 脚本**(只放宽,不收窄):`login_name` 与九个名字列
+64→128;`project_id`/`flow_template_id`/`template_id`/`resource_id` 64→128;
+`status` 24→32;`judge`/`verdict`/`author_kind` 16→32。SQLite 脚本一个字没动
+(它的列没有长度)。
+
+**门的自证**(两侧都会咬):
+
+```
+# 把行模型的 login_name 改回 size:64
+parity_test.go:578: the row model declares the column "login_name" of the table "users" 64 characters, the lower bound is 128
+
+# 把 MySQL 脚本的 project_id 改回 varchar(64)
+parity_test.go:558: the script gives the column "project_id" of the table "work_orders" 64 characters, the lower bound is 128
+```
+
+### 13.2 models.go 的 longtext:批;提交单独一笔
+
+监督核过成立(A2 起 30 处 `type:text` 就是 text,不是这轮改坏的)。按监督要求,
+这一笔**单独提交**:`f4d1f40 fix(repo): 载荷列改 longtext——让服务自建 DDL 与脚本
+装的库是同一个库`,只含 `internal/repo/models.go`(30 处 tag + 一段注释)。CI 一红
+就能立刻定位到它——run `47509472920` 就是这一笔自己的绿。
+
+### 13.3 preview 抖动:把测试的强度提上去
+
+监督指出一条:那条测试本机 `-count=300` 必红,也就是说 preview 的并发上传路径
+长期带着一个没人发现的断言缺陷;修断言是对的,但只跑一次等于没修。处置:CI 的
+两个 job 各加一步专门跑它 300 次
+
+```
+go test ./internal/preview/ -run TestConcurrentUploadStoresOneBundle -count=300
+```
+
+**取舍**:本机 300 次约 12 秒(两个 job 共约 24 秒),换来「这条路径每次 CI 都被
+照 300 遍」。代价是 CI 多两分钟不到的时间;收益是下次它再抖会被照出来,而不是
+碰运气落在哪个 job 上。不把 `-count=300` 加到整个 preview 包(那个包 300 遍要几
+十分钟),只跑这一条竞态用例——它是唯一带并发的用例。
+
+### 13.4 纪律:CI 任何一次失败都要单独回信
+
+监督的处置意见:本卡两次红(首跑的 preview 抖动、第二次的类型漂移)都守住了「禁
+假绿」,但首跑红只写进了证据包与 todo,没有单独回信,等于让监督少了一个可以
+提前介入的窗口。**从下一张卡开始:CI 任何一次失败,无论是否当场修好,都要单独
+回信一次**,不许只写进证据包。本卡这一条已经补上(两次红都单独回信了)。
+
+## 14. 事实三条(监督点名要的)
+
+1. **preview 抖动的本机复现**:`go test ./internal/preview/ -run
+   TestConcurrentUploadStoresOneBundle -count=500 -cpu=1` 本地必红,报错与 CI 完全
+   一致(`unexpected upload error: preview upload token mismatch`);监督独立复现过
+   同样的结论。根因与修法见第 10 节。修后 `-count=500 -cpu=1` 与 `-cpu=4` 各 500
+   次全绿,CI 里现在固定跑 300 次(§13.3)。
+2. **models.go 的 text→longtext 是 A2 遗留,不是这轮改坏的**:监督查了 A2 的记录,
+   `internal/repo/models.go` 里 30 处 `type:text` 从 A2 起就是 text。也就是说
+   **MySQL 侧从一开始就有 64KB 悬崖**,只是没人跑过 MySQL,所以没暴露出来。
+   这一条说明 A-CI 卡的价值不在「让 CI 绿」,而在「让 CI 照出真实分叉」。
+3. **长度下界表及其落点**:表在 `migrations/dialect-notes.md`,是**可执行的门**
+   ——`migrations/parity_test.go` 读它,脚本与行模型任一侧低于下界即红(§13.1)。

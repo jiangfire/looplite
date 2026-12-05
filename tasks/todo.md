@@ -98,6 +98,11 @@
   - [x] 活库 schema 对比(`migrations/live_parity_test.go`):两个活库比 + 服务自建 schema 与脚本 schema 比
   - [x] `migrations/README.md` 方言说明改写,与真实目录结构一致(卡面要求)
   - [x] **推远端跑 CI,回填 Actions 链接与结论** —— run `47507340194` 全绿(sqlite ✓ / mysql ✓ / compare ✓),链接 `https://github.com/jiangfire/looplite/actions/runs/47507340194`;MySQL 上七个脚本一次跑通(applied [1 2 3 4 5 6 7])、幂等复跑 nothing to apply、全链摘要与 SQLite 侧逐字相同(done/6/claim,start,submit,approve/2/1/approved)。首跑 `d3c9293` 红在一个与本卡无关的既有测试抖动(`internal/preview` 上传竞态),已只放宽测试断言修之、生产代码零改动,见证据包第 10 节
+  - [x] **监督加卡的四处 MySQL 硬约束 + 三条对账断言**(字符集显式声明 / 排序键补 id 走甲二 / 索引名全局唯一 / 键列不得 text)——见证据包第 11 节
+  - [x] **载荷列漂移**:MySQL 脚本写 longtext、服务自建出 text(行模型 `type:text` 与 gorm 的 MySQL 映射)——行模型 30 处改 `type:longtext`,脚本不动,提交 `f4d1f40` 单独一笔;run `47509472920` 全绿
+  - [x] **长度下界由实际值形态定义**(监督驳回「取行模型声明的 size」):表落 `migrations/dialect-notes.md`,`parity_test.go` 读它断言脚本与行模型任一侧低于下界即红;按表放宽 `login_name` 与九个名字列、`project_id`/`flow_template_id`/`template_id`/`resource_id`、`status`、`judge`/`verdict`/`author_kind`,提交 `f340e30`
+  - [x] **「服务自建 == 脚本装」补上 SQLite 侧** + **上传竞态在 CI 里固定跑 300 次**,提交 `bb468a0`
+  - [x] **收官运行**:run `47510262329` 全绿(sqlite ✓ / mysql ✓ / compare ✓),链接 `https://github.com/jiangfire/looplite/actions/runs/47510262329`;见证据包第 7.2 / 13 / 14 节
 
 ## 开放问题(等用户答案)
 
