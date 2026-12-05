@@ -17,22 +17,24 @@
 
 ## Phase A0: 大删到骨架
 
-- [ ] Task A0: 大删到骨架
+- [x] Task A0: 大删到骨架 —— commit `eaa19cf`
   - 前置:preview 路线裁决 = 甲(瘦身重写),理由与实测依据见 plan.md「preview 路线裁决」节
-  - [ ] 删 internal/runtime(258)、internal/engine(162)、internal/gitwork(47)、internal/managedcli(31)、internal/gatemcp、internal/procwatch、internal/schedule
-  - [ ] 删 internal/httpapi 全部文件,只留 server.go 裁成的路由装配骨架(Server + New + GET /api/health)
-  - [ ] 删 internal/domain:只留 preview.go / user.go / workflow.go / verification.go / catalog.go 五个文件,按 plan.md A.6.1 的符号表裁剪;其余文件(含 _test.go)全删
-  - [ ] 新建 internal/domain/workorder.go:WorkOrder(照规格一)/ WorkOrderOutput / WorkOrderResource / AcceptanceItem / WorkOrderPreview / 工单状态常量
-  - [ ] 删 internal/repo:只留 plan.md A.6.2 表中的文件,其余全删;新建 pagination.go 承接 clampPageLimit
-  - [ ] 删 internal/application 操作清单(只留骨架类型);必须删 sandboxes_list / sandboxes_save / sandboxes_delete(operations.go:78-80)
-  - [ ] 删 internal/preview 的 repository_build.go / picker.go / devserver.go;删 web/previewui
-  - [ ] 删 web 除最小静态壳(登录页 + 空 index)外全部;删 chatbot 全部
-  - [ ] 删 migrations 上游专属部分;删 docs/scripts/skills 上游部分
-  - [ ] 删 cmd/looplite-gate-mcp;改名 cmd/agentflow → cmd/looplite、cmd/agentflow-mcp → cmd/looplite-mcp
-  - [ ] 删 internal/repo/codebuddy_sponsor.go 与 internal/repo/adapter.go
-  - [ ] 留:apperr/config/credcrypt/cronexpr/fslock/authsession/preview/mcpclient/mcpserver/application(骨架)/testutil
-  - [ ] internal/testutil 处置:保留 RequireSymlink 与统一 skip 原因字符串;明确不引入 junction 降级(Windows Go 1.23+ junction 报为 ModeIrregular,不满足 archive.go:209 的 ModeSymlink 拒绝断言)—— 理由见 plan.md A.6.4
+  - [x] 删 internal/runtime(258)、internal/engine(162)、internal/gitwork(47)、internal/managedcli(31)、internal/gatemcp、internal/procwatch、internal/schedule
+  - [x] 删 internal/httpapi 全部文件,只留 server.go 裁成的路由装配骨架(Server + New + GET /api/health + GET /api/openapi.yaml + 静态壳)
+  - [x] 删 internal/domain:只留 preview.go / user.go / workflow.go / verification.go / catalog.go 五个文件,按 plan.md A.6.1 的符号表裁剪;其余文件(含 _test.go)全删
+  - [x] 新建 internal/domain/workorder.go:WorkOrder(照规格一)/ WorkOrderOutput / WorkOrderResource / AcceptanceItem / WorkOrderPreview / 工单状态常量
+  - [x] 删 internal/repo:只留 plan.md A.6.2 表中的文件,其余全删;新建 pagination.go 承接 clampPageLimit
+  - [x] 删 internal/application 操作清单(只留骨架类型);必须删 sandboxes_list / sandboxes_save / sandboxes_delete(operations.go:78-80)
+  - [x] 删 internal/preview 的 repository_build.go / picker.go / devserver.go;删 web/previewui
+  - [x] 删 web 除最小静态壳(登录页 + 空 index)外全部;删 chatbot 全部
+  - [x] 删 migrations 上游专属部分;删 docs/scripts/skills 上游部分
+  - [x] 删 cmd/looplite-gate-mcp;改名 cmd/agentflow → cmd/looplite、cmd/agentflow-mcp → cmd/looplite-mcp
+  - [x] 删 internal/repo/codebuddy_sponsor.go 与 internal/repo/adapter.go
+  - [x] 留:apperr/config/credcrypt/cronexpr/fslock/authsession/preview/mcpclient/mcpserver/application(骨架)/testutil
+  - [x] internal/testutil 处置:保留 RequireSymlink 与统一 skip 原因字符串;明确不引入 junction 降级(Windows Go 1.23+ junction 报为 ModeIrregular,不满足 archive.go:209 的 ModeSymlink 拒绝断言)—— 理由见 plan.md A.6.4
   - 验收:①go build ./... && go vet ./... 绿;②go 与前端文件数/行数实测数字写进证据包;③厂商零保留四条 grep 逐条列 文件:行号+理由;④无空壳包、无残留 import、go mod tidy 两次后 diff 为空;⑤上游逐字代码清零(基准 revision = 上游 HEAD 1c48c25293147337c9d8ff9ef1fd6b923140a810,与导入 commit 交集 3042 文件;逐字相同文件数与忽略改名后实质等同文件数目标均为 0,非 0 须逐条列 文件:行号+理由);⑥许可声明:licenses/LoopForge-LICENSE 保留、根 LICENSE 保留不动、README License 段改写、THIRD_PARTY_NOTICES.md 删已失效 Superpowers 条目(web/monaco、vscode-web、vendor 删除时其许可一并清理,保留的 vendored 件 LICENSE 随件保留);⑦证据包标注「上游代码仍存在于公开历史,尚未清除」;⑧**保留闭包自洽**:逐包列直接内部依赖并标注是否在保留清单内,清单外依赖 = 失败(除非同批重写或删除),基线表见 plan.md 验收第 8 条
+  - 证据行:`go build ./...` exit=0;`go vet ./...` exit=0;`go test ./... -p=1 -count=1` 全绿(8 个包 ok,9 个包无测试文件);`gofmt -l .` 空输出;`python tasks/evidence/upstream_diff.py` → checked=97 verbatim_identical=0 substantively_equivalent=0;`python tasks/evidence/tree_count.py --ref d892750` → GO 1529 文件/328097 行、前端 680 文件/349994 行、合计 2985 文件,`--ref eaa19cf` → GO 82 文件/13566 行、前端 7 文件/663 行、合计 122 文件;`go mod tidy` 连跑两次产出一致、无 diff;验收 3 四条 grep 逐条见证据包;`python tasks/evidence/closure_table.py .` 全部依赖落在保留清单内;`python tasks/evidence/deletion_check.py .` → 上游 4077 文件中 97 个有对应物,14 个上游顶层树整树删除;`python tasks/evidence/link_check.py .` → checked=35 broken=0。**证据包:`tasks/evidence/A0-evidence.md`**(commit `eaa19cf`,未推送;A4 拥有强推)
+  - 遗留(已在证据包第 9 节列明,待监督复核):①`internal/cronexpr`、`internal/fslock`、`internal/mcpclient` 三个包按 A.6 保留清单留下,当前无 importer;②上游代码仍在公开历史(`07bab9c`),尚未清除;A4 处理;③A0 末无认证层,`POST /api/auth/password` 随 auth handler 删除,`web/login.js` 已按该契约写好待 A1 重建;④MCP 出口发布 0 个工具(`internal/application.PublicOperations()` 为空清单,按 plan.md「只留骨架类型」);⑤`internal/domain/resource.go` 为清单外新增(D16/D14 的类型落点);⑥`internal/domain/workflow.go` 的 `RunSummary` 改名 `OrderSummary`(run 概念随 D20/D30 消失);⑦`internal/repo/repo.go` 删掉上游的 `Store.StorageInfo()`(AGENTS.md repo 层规则 1);⑧`internal/config` 保留 worker/控制面/平台 MCP 角色字段,当前无消费者
 
 ## Phase A1: 骨架自洽
 

@@ -14,7 +14,6 @@ import sys
 
 UPSTREAM = 'D:/codes/LoopForge'
 REV = '1c48c25293147337c9d8ff9ef1fd6b923140a810'
-SKIP_DIRS = {'.git', 'node_modules', '.codegraph'}
 
 
 def upstream_paths(rel):
@@ -40,13 +39,17 @@ def exists_upstream(rel):
 def main():
     root = os.path.abspath(sys.argv[1])
     as_json = '--json' in sys.argv
+    # The file list is the one git tracks, plus the untracked files that are
+    # not ignored. A build artifact left in the worktree is not part of the
+    # tree that ships.
+    listing = subprocess.run(['git', '-C', root, 'ls-files', '-z', '--cached',
+                               '--others', '--exclude-standard'], capture_output=True)
+    paths = [p for p in listing.stdout.decode('utf-8', 'replace').split('\0') if p]
     rows = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
-        for name in sorted(filenames):
-            rel = os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, '/')
-            origin = exists_upstream(rel)
-            rows.append({'path': rel, 'origin': origin or '', 'kind': 'upstream-derived' if origin else 'looplite-native'})
+    for rel in paths:
+        origin = exists_upstream(rel)
+        rows.append({'path': rel, 'origin': origin or '',
+                     'kind': 'upstream-derived' if origin else 'looplite-native'})
     if as_json:
         print(json.dumps(rows, indent=1, ensure_ascii=False))
         return

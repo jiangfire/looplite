@@ -479,12 +479,17 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
   |---|---|---|
   | `preview.go` | `PreviewID`、`PreviewContract`(去 ExecutorID/Model)、`PreviewSession`、`NormalizePreviewBackendURL`、`ErrInvalidPreviewBackendURL`、状态常量 8 个(`PreviewPending`/`PreviewArchiving`/`PreviewReady`/`PreviewSkipped`/`PreviewFailed`/`PreviewExpired`/`PreviewDeleting`/`PreviewDeleted`)、`PreviewKindStatic`、`PreviewMaxRetentionSec` | `PreviewBuildNodeID`、`PreviewBuildAgentID`、`PreviewBuildExecutor`、`PreviewDefaultModel`、`PreviewDefaultSource`、`PreviewBuildEdgeID`(`af-`/`codebuddy` 残留) |
   | `user.go` | `User`(只留 `ID`/`StaffID`/`LoginName`/`ChineseName`/`DeptID`/`DeptName` 六字段,正是 authsession `ToDomain()` 复制的字段)、`IsPlatformAdmin` | `CodeBuddy*`、`ClaudeCode*`、`Codex*`、`AgentCLICredentials`、`AssistantDefaults`、`CLIModel`/`AgentCLICredential` 及其一切厂商凭据/模型目录字段 |
-  | `workflow.go` | `WorkflowDefinition`、`WorkflowNode`、`WorkflowEdge`、`WorkflowCondition`、`WorkflowRequirement`、`ArtifactContract`、`Position`、`VerificationGate`、`DefinitionRevision`、`WorkflowSharing`、`WorkflowMetrics`、`WorkflowNodeMetric`、`RunSummary` | `WorkflowDefinition` 的 `GroupSOPHandoff`/`GroupCompletion`/`GroupMembers`/`SOPCheckpoint`/`GroupHistory`/`GroupPlan`/`CollaborationMode`/`TaskTitle`/`Notifications`/`SandboxProfileID`/`AutoSelectSandbox`/`BrowserVerification`/`SandboxSnapshot`/`ExecutorDefaults`/`RoutingRoleFingerprints` 字段,以及整段 `UnmarshalJSON`(它整段做 sandbox 迁移);`WorkflowNode` 的 `KnowledgeRefs`/`Notifications` 与 node 级 `SandboxProfileID`/`RunOnWorkspaceRebuild`/`LegacyPreparation` 字段 |
+  | `workflow.go` | `WorkflowDefinition`、`WorkflowNode`、`WorkflowEdge`、`WorkflowCondition`、`WorkflowRequirement`、`ArtifactContract`、`Position`、`VerificationGate`、`DefinitionRevision`、`WorkflowSharing`、`WorkflowMetrics`、`WorkflowNodeMetric`、`OrderSummary`(A0 落地时由上游 `RunSummary` 改名,字段一一对应;理由见 A.6.1 落地注) | `WorkflowDefinition` 的 `GroupSOPHandoff`/`GroupCompletion`/`GroupMembers`/`SOPCheckpoint`/`GroupHistory`/`GroupPlan`/`CollaborationMode`/`TaskTitle`/`Notifications`/`SandboxProfileID`/`AutoSelectSandbox`/`BrowserVerification`/`SandboxSnapshot`/`ExecutorDefaults`/`RoutingRoleFingerprints` 字段,以及整段 `UnmarshalJSON`(它整段做 sandbox 迁移);`WorkflowNode` 的 `KnowledgeRefs`/`Notifications` 与 node 级 `SandboxProfileID`/`RunOnWorkspaceRebuild`/`LegacyPreparation` 字段 |
   | `verification.go` | 整文件保留(`VerificationModeMR`、`ValidateVerificationGate`、`SplitVerificationGates`、`CommandNeedsRepository` 等) | — |
   | `catalog.go` | `CatalogOwned`、`CatalogSharedWith`、`CatalogVisible`、`KeepCatalogProjectID`、`AssetVisible` | `RunProjectID`(引用 `Run`) |
 
   **A0 新建 `internal/domain/workorder.go`**:`WorkOrder`(照「规格一」)、`WorkOrderOutput`、`WorkOrderResource`、`AcceptanceItem`、`WorkOrderPreview`(替代 `RunPreview`,主键 `work_order_id`)、工单状态常量。
   > 新增理由:preview 重键后要挂在工单上,若 A0 不建工单类型,preview 无处可挂、A0 末 build 不自洽。规格一的字段清单已在本文件「规格一」落盘,A0 只落类型与表结构;认领 CAS、验收判定、协同七件套等业务逻辑在 A2。
+
+  **A0 落地注(2026-12-05,commit `eaa19cf`)** —— 保留面实际落地为 7 个文件(原表 5 个 + 新建 2 个),偏差逐条列在 `tasks/evidence/A0-evidence.md` 第 6 节:
+  - **新增 `internal/domain/resource.go`**(清单外新增,1 文件 42 行):`ResourceTypeCLIConfig`/`ResourceTypeSkill`/`ResourceTypeMCPServer`、`ResourceRef`、`ResourceVersion`、`MCPProbeResult`。新增理由:D16 要求资源仓库存三类资源、D14 要求保留 `internal/mcpclient` 用于校验 MCP 服务定义,若没有类型落点,这两条 D 在 A0 树里没有载体、`internal/mcpclient` 会成为无来由的孤包。平台只存不解析(A2 再接仓储)。
+  - **`RunSummary` → `OrderSummary`**(`WorkflowMetrics.RecentRuns` → `RecentOrders`):D20/D30 已把「run」概念从平台去掉(run 表、run repo、run 绑定全部随 A0 删除),保留原名会让指标聚合读起来像还在统计执行。字段一一对应,只有名字变。
+  - **`internal/repo/repo.go` 删掉上游的 `Store.StorageInfo()`**:AGENTS.md repo 层规则 1 规定 `Store` 只做「组合领域 Repo + 连接生命周期」,本表保留符号也不含它。启动日志改由 `cmd/looplite/main.go` 自己的 `storageDriver(dsn)` 打印驱动名。
 
   **留 —— A.6.2 internal/repo(按符号列明)**
 
@@ -549,6 +554,14 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
      | cmd/looplite-mcp | internal/mcpserver | ✅ |
      | docs/api | 无 | — |
   规模:XL
+
+  > **A0 执行结果(2026-12-05,commit `eaa19cf`)**:8 条验收逐条通过,证据包 `tasks/evidence/A0-evidence.md`。
+  > 上游逐字相同 **0**、忽略改名后实质等同 **0**(checked=97);`go build`/`go vet`/`go test` 全绿;
+  > 树从 GO 1529 文件/328097 行 + 前端 680 文件/349994 行 缩到 GO 82 文件/13566 行 + 前端 7 文件/663 行。
+  > 与本表基线相比的三处收口:`web/previewui` 已删(不再有依赖边)、`internal/gitwork` 已删、
+  > `internal/httpapi` 骨架的实际依赖收敛为 `docs/api`/`internal/apperr`/`internal/preview`/`internal/repo`/`web`。
+  > 保留但当前无 importer 的三个包(`internal/cronexpr`、`internal/fslock`、`internal/mcpclient`)的理由与最小保留形态见证据包第 9 节,待监督复核。
+  > 尚未清除:**上游代码仍在公开历史**(`07bab9c`),A4 处理。
 
 ### Phase A1:骨架自洽
 
