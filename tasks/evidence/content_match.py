@@ -49,6 +49,20 @@ def normalized_id(content):
     return blob_id(content.replace(b'\r\n', b'\n'))
 
 
+def restored_id(content):
+    """The blob id after line endings are normalized AND the two rename
+    classes of the fork are undone (looplite->agentflow, LOOPLITE_->AGENTFLOW_).
+
+    The A4 verdict requires this: a file that only differs from upstream by
+    the fork's renames is still upstream content. Byte replacement is
+    case-sensitive, so the two classes cannot shadow each other.
+    """
+    normalized = content.replace(b'\r\n', b'\n')
+    return blob_id(
+        normalized.replace(b'looplite', b'agentflow').replace(b'LOOPLITE_', b'AGENTFLOW_')
+    )
+
+
 def upstream_blobs(upstream, rev):
     """Map the blob id of every upstream file to the paths that hold it."""
     raw = git(upstream, ['ls-tree', '-r', rev]).decode('utf-8', 'replace')
@@ -125,20 +139,31 @@ def history_blobs(root):
     return blobs
 
 
-def report(label, pairs, upstream_map):
+def report(label, pairs, upstream_raw, upstream_norm, upstream_restored=None, dump=None):
+    """Match local content against the upstream blobs. Three classes:
+    verbatim bytes, line-ending-normalized, and — when upstream_restored is
+    given — rename-restored (A4 判读说明). dump: optional path for a TSV of
+    every hit's own 40-hex blob id (the scrub target for A4)."""
     hits = []
     for local, content in pairs:
-        for candidate, paths in (
-            (blob_id(content), upstream_map),
-            (normalized_id(content), upstream_map),
-        ):
-            if candidate in paths:
-                hits.append((local, paths[candidate], candidate == blob_id(content)))
+        own = blob_id(content)
+        candidates = (
+            (own, upstream_raw, 'verbatim'),
+            (normalized_id(content), upstream_norm, 'equal-after-line-ending-normalization'),
+        )
+        if upstream_restored is not None:
+            candidates += ((restored_id(content), upstream_restored, 'restored-after-rename'),)
+        for candidate, table, kind in candidates:
+            if candidate in table:
+                hits.append((local, table[candidate], kind, own))
                 break
     print(f'{label}: {len(hits)} file(s) with upstream bytes')
-    for local, paths, raw in hits:
-        kind = 'verbatim' if raw else 'equal-after-line-ending-normalization'
+    for local, paths, kind, _own in hits:
         print(f'  {local}  <->  {", ".join(paths)}  [{kind}]')
+    if dump:
+        with open(dump, 'w', encoding='utf-8', newline='\n') as handle:
+            for local, _paths, kind, own in hits:
+                handle.write(f'{own}\t{kind}\t{local}\n')
     return hits
 
 
@@ -148,6 +173,7 @@ def main():
     parser.add_argument('--upstream', default=UPSTREAM)
     parser.add_argument('--rev', default=REV)
     parser.add_argument('--mode', choices=['tree', 'history'], default='tree')
+    parser.add_argument('--dump-ids', help='write a TSV (id, kind, label) of every history hit to this path')
     args = parser.parse_args()
 
     root = os.path.abspath(args.root)
@@ -155,9 +181,25 @@ def main():
 
     upstream_raw = upstream_blobs(upstream, args.rev)
     upstream_norm = upstream_normalized_blobs(upstream, args.rev)
-    combined = dict(upstream_raw)
-    for key, paths in upstream_norm.items():
-        combined.setdefault(key, paths)
+    # One batch read of every upstream blob, keyed by the rename-restored
+    # blob id (A4 判读说明: the fork's two rename classes are undone before
+    # comparing).
+    upstream_restored = {}
+    all_paths = [p for p in upstream_paths(upstream, args.rev)]
+    request = ''.join(f'{args.rev}:{p}\n' for p in all_paths).encode('utf-8')
+    raw = git(upstream, ['cat-file', '--batch'], stdin=request)
+    contents, offset = [], 0
+    while offset < len(raw):
+        end = raw.index(b'\n', offset)
+        fields = raw[offset:end].decode('utf-8', 'replace').split()
+        if len(fields) < 3:
+            break
+        size = int(fields[2])
+        start = end + 1
+        contents.append(raw[start:start + size])
+        offset = start + size + 1
+    for path, content in zip(all_paths, contents):
+        upstream_restored.setdefault(restored_id(content), []).append(path)
 
     print(f'mode={args.mode}')
     print(f'upstream_rev={args.rev}')
@@ -168,17 +210,18 @@ def main():
         for rel, full in tree_files(root):
             with open(full, 'rb') as handle:
                 pairs.append((rel, handle.read()))
-        hits = report('looplite_tree_files', pairs, combined)
+        hits = report('looplite_tree_files', pairs, upstream_raw, upstream_norm, upstream_restored)
     else:
         blobs = history_blobs(root)
         pairs = []
         for sha, path, content in blobs:
             label = path or sha
             pairs.append((f'{label} ({sha[:10]})', content))
-        hits = report('looplite_history_blobs', pairs, combined)
+        hits = report('looplite_history_blobs', pairs, upstream_raw, upstream_norm, upstream_restored, args.dump_ids)
 
-    print(f'verbatim_identical={sum(1 for _, _, raw in hits if raw)}')
-    print(f'equal_after_normalization={sum(1 for _, _, raw in hits if not raw)}')
+    print(f'verbatim_identical={sum(1 for _, _, kind, _ in hits if kind == "verbatim")}')
+    print(f'equal_after_normalization={sum(1 for _, _, kind, _ in hits if kind == "equal-after-line-ending-normalization")}')
+    print(f'restored_after_rename={sum(1 for _, _, kind, _ in hits if kind == "restored-after-rename")}')
     return 1 if hits else 0
 
 
