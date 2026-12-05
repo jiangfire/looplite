@@ -116,6 +116,7 @@
     ['board', '工单板', 'board'],
     ['pool', '需求池', 'pool'],
     ['resources', '资源仓库', 'resources'],
+    ['flow', '模板优化', 'refresh'],
     ['gate', '人工关口', 'gate'],
     ['tokens', 'API 令牌', 'tokens'],
   ];
@@ -146,6 +147,7 @@
       pool: () => viewPool(),
       orders: () => viewOrder(parts[1]),
       resources: () => parts[1] ? viewResource(parts[1], parts[2]) : viewResources(),
+      flow: () => viewFlow(),
       gate: () => viewGate(),
       tokens: () => viewTokens(),
     };
@@ -665,6 +667,136 @@
       results.push({ acceptanceId: id, verdict: picked.value });
     }
     return results;
+  }
+
+  // ---------- 模板优化 ----------
+
+  const PROPOSAL_STATUS = {
+    pending: ['待判定', 'warn'],
+    auto_effective: ['自动生效', 'success'],
+    adopted: ['已采纳', 'success'],
+    rejected: ['已驳回', 'muted'],
+  };
+  const PROPOSAL_REASONS = {
+    risk_high: '高风险，等人工',
+    sample_insufficient: '样本不足，等人工',
+    offline_eval_failed: '离线评估未过，等人工',
+    frequency_limit: '冷却期内，等人工',
+  };
+
+  async function viewFlow() {
+    document.title = '模板优化 · LoopLite';
+    const [answer, templateAnswer] = await Promise.all([
+      api('GET', '/api/workflow-template-proposals'),
+      api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+    ]);
+    const proposals = answer.proposals || [];
+    const templates = templateAnswer.flowTemplates || [];
+    view.innerHTML = `<div class="view">
+      ${pageHead('模板优化', '对流程模板提出修改：平台起草并评级，低风险且样本充足才自动生效，其余等人工判定。',
+        `<button class="btn primary" id="flowNew">${icon('plus', 15)} 提出优化</button>`)}
+      <div class="panel" id="flowFormPanel" hidden>
+        <div class="panel-head">提出优化<span class="hint">平台用 LLM 起草整份模板，规则引擎评级；判定依据全部留痕</span></div>
+        <div class="panel-body">
+          <form id="flowForm">
+            <div class="field"><label for="pTemplate">流程模板</label>
+              <select class="input" id="pTemplate" required>
+                ${templates.map(tpl => `<option value="${esc(tpl.id)}">${esc(tpl.name || tpl.id)} · v${esc(tpl.version)}</option>`).join('')}
+              </select>
+              <div class="hint">${templates.length ? '' : '还没有流程模板。'}</div></div>
+            <div class="field"><label for="pInstruction">改什么</label>
+              <textarea class="input" id="pInstruction" required maxlength="2000" placeholder="例：把引导语改温和些"></textarea></div>
+            <p class="form-error" id="flowError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="flowCancel">取消</button>
+              <button class="btn primary" type="submit">提出</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="stack">
+        ${proposals.length ? proposals.map(proposalPanel).join('') :
+          `<div class="empty"><div class="big">还没有提案</div>点右上角「提出优化」让平台起草一版。</div>`}
+      </div>
+    </div>`;
+
+    const panel = document.getElementById('flowFormPanel');
+    document.getElementById('flowNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('flowCancel').addEventListener('click', () => { panel.hidden = true; });
+    document.getElementById('flowForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('flowError');
+      errorLine.textContent = '';
+      try {
+        await api('POST', '/api/workflow-template-proposals', {
+          templateId: document.getElementById('pTemplate').value,
+          instruction: document.getElementById('pInstruction').value.trim(),
+        });
+        viewFlow().catch(showError);
+      } catch (err) { errorLine.textContent = err.message; }
+    });
+
+    view.querySelectorAll('[data-toggle]').forEach(head => {
+      const flip = () => {
+        const body = document.getElementById(`pd-${head.dataset.toggle}`);
+        if (body) body.hidden = !body.hidden;
+      };
+      head.addEventListener('click', flip);
+      head.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); flip(); }
+      });
+    });
+    view.querySelectorAll('[data-decide]').forEach(button => button.addEventListener('click', () => {
+      askInline('判定说明（可空）', async note => {
+        await api('PUT', `/api/workflow-template-proposals/${button.dataset.decide}`, {
+          decision: button.dataset.decision, note,
+        });
+        viewFlow().catch(showError);
+      }, showError);
+    }));
+    view.querySelectorAll('[data-rollback]').forEach(button => button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await api('POST', `/api/workflow-template-proposals/${button.dataset.rollback}/rollback`);
+        viewFlow().catch(showError);
+      } catch (err) { button.disabled = false; showError(err); }
+    }));
+  }
+
+  function proposalPanel(p) {
+    const [label, tone] = PROPOSAL_STATUS[p.status] || [p.status, 'neutral'];
+    const risk = p.risk || {};
+    const hits = (risk.hitRules || []).join('、') || '—';
+    const evaluation = p.evaluation || {};
+    const findings = (evaluation.findings || []).join('、');
+    const baseline = p.baseline || {};
+    return `<div class="panel">
+      <div class="panel-head" role="button" tabindex="0" data-toggle="${esc(p.id)}" style="cursor:pointer">
+        <span class="mono">${esc(p.templateId)} v${esc(p.baseVersion)}→${p.proposedVersion ? `v${esc(p.proposedVersion)}` : '—'}</span>
+        <span class="badge" data-tone="${esc(tone)}">${esc(label)}</span>
+        ${p.statusReason ? `<span class="hint">${esc(PROPOSAL_REASONS[p.statusReason] || p.statusReason)}</span>` : ''}
+        <span class="grow" style="flex:1"></span>
+        <span class="hint">${esc(p.proposedBy || '')} · ${fmtTime(p.createdAt)}</span>
+      </div>
+      <div class="panel-body" id="pd-${esc(p.id)}" hidden>
+        <dl class="kv">
+          <dt>指令</dt><dd>${esc(p.instruction)}</dd>
+          <dt>风险</dt><dd>${risk.level === 'high' ? '高' : '低'} · 命中 ${esc(hits)}</dd>
+          <dt>离线评估</dt><dd>${evaluation.verdict === 'pass' ? '通过' : '未过'}${findings ? ` · ${esc(findings)}` : ''}</dd>
+          ${baseline.ordersInReview !== undefined ? `<dt>样本</dt><dd>近窗完成单 ${esc(baseline.ordersInReview)} · 驳回 ${esc(baseline.ordersRejected || 0)}</dd>` : ''}
+          ${evaluation.note ? `<dt>评估说明</dt><dd style="white-space:pre-wrap">${esc(evaluation.note)}</dd>` : ''}
+          ${p.decidedBy ? `<dt>判定</dt><dd>${esc(p.decidedBy)}${p.decisionNote ? ` · ${esc(p.decisionNote)}` : ''}</dd>` : ''}
+          ${p.rollback ? `<dt>回滚</dt><dd>回到 v${esc(p.rollback.toVersion)} · ${esc(p.rollback.reason)}</dd>` : ''}
+        </dl>
+        ${p.status === 'pending' ? `<div class="form-actions">
+          <button class="btn soft" data-decide="${esc(p.id)}" data-decision="adopt">采纳</button>
+          <button class="btn" data-decide="${esc(p.id)}" data-decision="reject">驳回</button>
+        </div>` : ''}
+        ${p.status === 'auto_effective' ? `<div class="form-actions">
+          <button class="btn" data-rollback="${esc(p.id)}">回滚到 v${esc(p.baseVersion)}</button>
+        </div>` : ''}
+      </div>
+    </div>`;
   }
 
   // ---------- 人工关口 ----------

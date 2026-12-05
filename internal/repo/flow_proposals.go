@@ -361,3 +361,10 @@ func templateCurrentVersion(tx *gorm.DB, templateID string) int {
 		Select("COALESCE(version, 0)").Scan(&version)
 	return version
 }
+
+// TemplateSampleSufficient reports whether the template's last twenty done
+// orders clear the sample threshold (fifteen complete loops). Below it,
+// every proposal waits for a human whatever the risk verdict said.
+func (r *FlowTemplatesRepo) TemplateSampleSufficient(templateID string) bool {
+	return workflow.SampleSufficient(r.orderObservations(r.orders.DoneWorkOrdersForTemplate(templateID, 20)))
+}

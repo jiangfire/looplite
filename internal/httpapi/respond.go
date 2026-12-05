@@ -55,8 +55,10 @@ func statusFor(kind apperr.Kind) int {
 // retries, an illegal move or an invalid template is a 400 the caller fixes.
 func failErr(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, repo.ErrWorkOrderConflict):
+	case errors.Is(err, repo.ErrWorkOrderConflict), errors.Is(err, repo.ErrProposalConflict), errors.Is(err, repo.ErrFrequencyLimit):
 		fail(c, apperr.New(apperr.Conflict, err.Error()))
+	case errors.Is(err, repo.ErrProposalNotFound):
+		fail(c, apperr.New(apperr.NotFound, err.Error()))
 	case errors.Is(err, workflow.ErrIllegalMove), errors.Is(err, workflow.ErrInvalidTemplate):
 		fail(c, apperr.New(apperr.Invalid, err.Error()))
 	default:

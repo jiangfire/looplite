@@ -27,6 +27,7 @@ import (
 	"looplite/internal/config"
 	"looplite/internal/credcrypt"
 	"looplite/internal/httpapi"
+	"looplite/internal/llm"
 	"looplite/internal/preview"
 	"looplite/internal/repo"
 	"looplite/migrations"
@@ -114,6 +115,17 @@ func main() {
 		log.Printf("credential keyring current_kid=%s", keyring.CurrentKID())
 	}
 
+	llmClient, err := llm.FromEnv(keyring)
+	if err != nil {
+		log.Printf("llm client: %v", err)
+	}
+	if llmClient.Configured() {
+		log.Printf("llm client: %s model=%s (self-optimization proposals on)", llmClient.BaseURL(), llmClient.Model())
+	} else {
+		log.Printf("llm client: not configured; template proposals are refused until %s and %s are set",
+			llm.EnvBaseURL, llm.EnvModel)
+	}
+
 	listenAddr, err := config.ListenAddr(strings.TrimSpace(*addr))
 	if err != nil {
 		log.Fatal(err)
@@ -129,7 +141,7 @@ func main() {
 	}
 
 	gin.SetMode(gin.ReleaseMode)
-	router := httpapi.New(store, previews)
+	router := httpapi.New(store, previews, llmClient)
 
 	stopScheduler := startScheduler(store)
 	defer stopScheduler()

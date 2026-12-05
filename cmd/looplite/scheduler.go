@@ -27,7 +27,9 @@ func startScheduler(store *repo.Store) (stop func()) {
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				fireDueRules(store, now.UTC())
+				now = now.UTC()
+				fireDueRules(store, now)
+				closeProposalObservations(store, now)
 			}
 		}
 	}()
@@ -43,5 +45,21 @@ func fireDueRules(store *repo.Store, now time.Time) {
 	}
 	for _, err := range problems {
 		log.Printf("schedule: %v", err)
+	}
+}
+
+// closeProposalObservations closes the observation windows of the
+// self-optimization loop that ran their course (A3): a healthy window just
+// closes, a degraded one rolls the template back and the rollback lands in
+// the proposal record.
+func closeProposalObservations(store *repo.Store, now time.Time) {
+	for _, proposal := range store.CloseTemplateProposalObservations(now) {
+		if proposal.Rollback != nil {
+			log.Printf("self-opt: template %s rolled back to v%d (%s) — proposal %s",
+				proposal.TemplateID, proposal.Rollback.ToVersion, proposal.Rollback.Reason, proposal.ID)
+			continue
+		}
+		log.Printf("self-opt: observation window of template %s closed healthy — proposal %s",
+			proposal.TemplateID, proposal.ID)
 	}
 }

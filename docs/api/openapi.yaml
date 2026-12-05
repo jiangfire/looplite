@@ -571,6 +571,139 @@ paths:
                               hasManualGate: { type: boolean }
               required: [flowTemplates]
         "401": { $ref: "#/components/responses/Unauthenticated" }
+  /api/workflow-template-proposals:
+    post:
+      operationId: create_template_proposal
+      summary: Ask for one template change proposal. Humans only.
+      description: |
+        The platform drafts the proposed definition with the LLM client,
+        grades the structural diff with the risk rule engine, runs the
+        offline evaluation against the template's history and files the
+        immutable record. A whitelisted change on a well-sampled template
+        takes effect immediately (status `auto_effective`); everything else
+        waits for the human verdict with a status reason saying why
+        (`risk_high`, `sample_insufficient`, `frequency_limit`,
+        `offline_eval_failed`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                templateId: { type: string }
+                instruction: { type: string }
+              required: [templateId, instruction]
+      responses:
+        "201":
+          description: The filed proposal, effective or waiting.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal: { $ref: "#/components/schemas/TemplateProposal" }
+                required: [proposal]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: list_template_proposals
+      summary: List the proposal ledger. Humans only.
+      parameters:
+        - { name: templateId, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The proposals, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposals:
+                    type: array
+                    items: { $ref: "#/components/schemas/TemplateProposal" }
+                required: [proposals]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/workflow-template-proposals/{id}:
+    get:
+      operationId: get_template_proposal
+      summary: Read one proposal with its full history. Humans only.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal: { $ref: "#/components/schemas/TemplateProposal" }
+                required: [proposal]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      operationId: decide_template_proposal
+      summary: File the human verdict. Humans only.
+      description: |
+        `adopt` publishes the proposed definition as the next template
+        version and records the decision; `reject` records the refusal. Only
+        a pending proposal may be decided.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision: { type: string, enum: [adopt, reject] }
+                note: { type: string }
+              required: [decision]
+      responses:
+        "200":
+          description: The proposal with the decision on record.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal: { $ref: "#/components/schemas/TemplateProposal" }
+                required: [proposal]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/workflow-template-proposals/{id}/rollback:
+    post:
+      operationId: rollback_template_proposal
+      summary: Roll the template back to the version the proposal started from. Humans only.
+      description: |
+        Works while the proposal's version is still the current one. A
+        rollback is a pointer move, not a new publish; the in-flight orders
+        keep their locked versions.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The proposal with the rollback on record.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  proposal: { $ref: "#/components/schemas/TemplateProposal" }
+                required: [proposal]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /api/auth/tokens:
     post:
       operationId: mint_token
@@ -672,7 +805,45 @@ components:
       description: The addressed object does not exist.
     Conflict:
       description: A stale expectedVersion or a state conflict.
+    Unavailable:
+      description: A dependency the request needs is not configured or not answering.
   schemas:
+    TemplateProposal:
+      type: object
+      description: One suggested template change and its full history (A3).
+      properties:
+        id: { type: string }
+        templateId: { type: string }
+        baseVersion: { type: integer }
+        proposedVersion: { type: integer }
+        instruction: { type: string }
+        newDefinition: { type: object, description: The proposed template as a whole. }
+        risk:
+          type: object
+          properties:
+            level: { type: string, enum: [low, high] }
+            hitRules: { type: array, items: { type: string } }
+        evaluation:
+          type: object
+          properties:
+            verdict: { type: string, enum: [pass, fail] }
+            findings: { type: array, items: { type: string } }
+            note: { type: string }
+        baseline: { type: object, description: The metric snapshot the observation window is judged against. }
+        status:
+          type: string
+          enum: [pending, auto_effective, adopted, rejected]
+        statusReason:
+          type: string
+          enum: [risk_high, sample_insufficient, frequency_limit, offline_eval_failed]
+        proposedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        decidedBy: { type: string }
+        decidedAt: { type: string, format: date-time }
+        decisionNote: { type: string }
+        rollback: { type: object }
+        observedUntil: { type: string, format: date-time }
+      required: [id, templateId, baseVersion, instruction, newDefinition, risk, evaluation, status, proposedBy, createdAt]
     WorkOrder:
       type: object
       properties:

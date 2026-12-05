@@ -8,19 +8,23 @@ import (
 	"net/http"
 	"strings"
 
+	"looplite/internal/llm"
 	"looplite/internal/repo"
 
 	"github.com/gin-gonic/gin"
 )
 
-// flowHandlers serves the process domain over HTTP: the template catalog and,
-// later, the self-optimization proposals.
+// flowHandlers serves the process domain over HTTP: the template catalog and
+// the self-optimization proposals (A3).
 type flowHandlers struct {
 	store *repo.Store
+	// llm drafts proposals and narrates their evaluation. An unconfigured
+	// client refuses proposal creation with a clear error.
+	llm *llm.Client
 }
 
-func newFlowHandlers(store *repo.Store) *flowHandlers {
-	return &flowHandlers{store: store}
+func newFlowHandlers(store *repo.Store, client *llm.Client) *flowHandlers {
+	return &flowHandlers{store: store, llm: client}
 }
 
 // flowNodeSummary is the node digest of a template: what a template picker

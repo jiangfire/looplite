@@ -14,6 +14,7 @@ import (
 
 	"looplite/internal/credcrypt"
 	"looplite/internal/domain"
+	"looplite/internal/llm"
 	"looplite/internal/repo"
 
 	"github.com/gin-gonic/gin"
@@ -31,7 +32,11 @@ func newTestRouter(t *testing.T) (*gin.Engine, *repo.Store) {
 		t.Fatal(err)
 	}
 	store.SetCredentialKeyring(keyring)
-	return New(store, nil), store
+	client, err := llm.FromEnv(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(store, nil, client), store
 }
 
 func createAccount(t *testing.T, store *repo.Store, login, credential string) domain.User {

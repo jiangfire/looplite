@@ -15,6 +15,7 @@ import (
 	apidocs "looplite/docs/api"
 	"looplite/internal/apperr"
 	"looplite/internal/authsession"
+	"looplite/internal/llm"
 	"looplite/internal/preview"
 	"looplite/internal/repo"
 	webassets "looplite/web"
@@ -35,14 +36,15 @@ type Server struct {
 	started    time.Time
 }
 
-// New builds the router for a store and the preview service.
-func New(store *repo.Store, previews *preview.Service) *gin.Engine {
+// New builds the router for a store, the preview service and the LLM client
+// of the self-optimization loop (nil or unconfigured turns proposals off).
+func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.Engine {
 	s := &Server{repo: store, preview: previews, started: time.Now().UTC()}
 	s.auth = newAuthHandlers(store, authsession.NewClientFromEnv())
 	s.workOrders = newWorkOrdersHandlers(store)
 	s.resources = newResourcesHandlers(store)
 	s.tokens = newTokenHandlers(store)
-	s.flow = newFlowHandlers(store)
+	s.flow = newFlowHandlers(store, client)
 	return s.router()
 }
 
@@ -84,8 +86,15 @@ func (s *Server) router() *gin.Engine {
 	tokens.DELETE("/:id", s.tokens.revoke)
 
 	// The template catalog is read-only; versioned writes go through the
-	// proposal review of A3.
+	// proposal review of A3. The proposal routes are the web side of the
+	// self-optimization loop: humans propose, decide and roll back.
 	api.GET("/flow-templates", s.requireCaller, s.flow.list)
+	proposals := api.Group("/workflow-template-proposals", s.requireHuman)
+	proposals.POST("", s.flow.createProposal)
+	proposals.GET("", s.flow.listProposals)
+	proposals.GET("/:id", s.flow.getProposal)
+	proposals.PUT("/:id", s.flow.decideProposal)
+	proposals.POST("/:id/rollback", s.flow.rollbackProposal)
 
 	// The shell is a single-page app: an unknown path falls back to its
 	// index. The API answers with JSON instead of the shell.

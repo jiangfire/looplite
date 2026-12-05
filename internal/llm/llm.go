@@ -81,6 +81,22 @@ func (c *Client) Configured() bool {
 	return c != nil && c.baseURL != "" && c.model != ""
 }
 
+// BaseURL returns the configured endpoint, for the startup log.
+func (c *Client) BaseURL() string {
+	if c == nil {
+		return ""
+	}
+	return c.baseURL
+}
+
+// Model returns the configured model, for the startup log.
+func (c *Client) Model() string {
+	if c == nil {
+		return ""
+	}
+	return c.model
+}
+
 // Complete sends one system-plus-user prompt and returns the model's reply.
 func (c *Client) Complete(ctx context.Context, system, user string) (string, error) {
 	if !c.Configured() {
