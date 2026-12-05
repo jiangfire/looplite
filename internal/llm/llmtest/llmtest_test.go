@@ -57,14 +57,14 @@ func TestTheServerAnswersByTheRequestContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := client.Complete(context.Background(), "sys", "Instruction: 改温和些:alpha")
+	answer, _, err := client.Complete(context.Background(), "sys", "Instruction: 改温和些:alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if answer != "gentle:alpha" {
 		t.Fatalf("answer = %q, want the gentle rule's derivation", answer)
 	}
-	answer, err = client.Complete(context.Background(), "sys", "Instruction: 加压测:beta")
+	answer, _, err = client.Complete(context.Background(), "sys", "Instruction: 加压测:beta")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestTheServerRefusesTheWrongModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Complete(context.Background(), "sys", "改温和些:alpha"); err == nil {
+	if _, _, err := client.Complete(context.Background(), "sys", "改温和些:alpha"); err == nil {
 		t.Fatal("a wrong model name must not get an answer")
 	}
 	assertFlagged(t, server, "names the model")

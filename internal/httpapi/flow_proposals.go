@@ -64,7 +64,7 @@ func (h *flowHandlers) createProposal(c *gin.Context) {
 	evaluation := workflow.OfflineEvaluate(template, drafted, baseline)
 	// The second use of the client: narrate the evaluation. Its failure
 	// costs the note, never the verdict.
-	if note, err := h.llm.Complete(c.Request.Context(),
+	if note, _, err := h.llm.Complete(c.Request.Context(),
 		proposalNarrativeSystem, proposalNarrativeUser(template, drafted, evaluation)); err == nil {
 		evaluation.Note = note
 	}
@@ -112,7 +112,7 @@ func (h *flowHandlers) createProposal(c *gin.Context) {
 // draftDefinition asks the client for the whole proposed definition.
 func (h *flowHandlers) draftDefinition(ctx context.Context, template domain.WorkflowDefinition, instruction string) (domain.WorkflowDefinition, error) {
 	current, _ := json.Marshal(template)
-	answer, err := h.llm.Complete(ctx, proposalDraftSystem, proposalDraftUser(string(current), instruction))
+	answer, _, err := h.llm.Complete(ctx, proposalDraftSystem, proposalDraftUser(string(current), instruction))
 	if err != nil {
 		return domain.WorkflowDefinition{}, apperr.Newf(apperr.Upstream, "the llm client failed to draft: %v", err)
 	}

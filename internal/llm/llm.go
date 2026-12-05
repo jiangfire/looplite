@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -97,10 +98,52 @@ func (c *Client) Model() string {
 	return c.model
 }
 
-// Complete sends one system-plus-user prompt and returns the model's reply.
-func (c *Client) Complete(ctx context.Context, system, user string) (string, error) {
+// Usage is what the endpoint says one call consumed. The two token counts
+// every OpenAI-compatible endpoint reports are lifted out; Raw keeps the
+// whole usage object so the vendor cache fields (prompt_cache_hit_tokens,
+// prompt_tokens_details.cached_tokens, …) survive without the client
+// hard-coding one vendor's schema.
+type Usage struct {
+	PromptTokens     int
+	CompletionTokens int
+	Raw              map[string]any
+}
+
+// CachedTokens reads the cache-hit count out of Raw, trying the spellings
+// the common endpoints use. The second return is false when the endpoint
+// reported no cache information — not an error, just nothing to report.
+func (u Usage) CachedTokens() (int, bool) {
+	if v, ok := numberOf(u.Raw["prompt_cache_hit_tokens"]); ok {
+		return v, true
+	}
+	if details, ok := u.Raw["prompt_tokens_details"].(map[string]any); ok {
+		if v, ok := numberOf(details["cached_tokens"]); ok {
+			return v, true
+		}
+	}
+	if v, ok := numberOf(u.Raw["cached_tokens"]); ok {
+		return v, true
+	}
+	return 0, false
+}
+
+// numberOf reads one JSON number out of a decoded value.
+func numberOf(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int(n), true
+	case int:
+		return n, true
+	}
+	return 0, false
+}
+
+// Complete sends one system-plus-user prompt and returns the model's reply
+// with what the endpoint says it cost. An endpoint that reports no usage is
+// not an error: the counts come back zero.
+func (c *Client) Complete(ctx context.Context, system, user string) (string, Usage, error) {
 	if !c.Configured() {
-		return "", ErrNotConfigured
+		return "", Usage{}, ErrNotConfigured
 	}
 	payload, err := json.Marshal(map[string]any{
 		"model": c.model,
@@ -111,11 +154,11 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 		"temperature": 0.2,
 	})
 	if err != nil {
-		return "", err
+		return "", Usage{}, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return "", err
+		return "", Usage{}, err
 	}
 	request.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" {
@@ -123,15 +166,15 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 	}
 	response, err := c.http.Do(request)
 	if err != nil {
-		return "", err
+		return "", Usage{}, err
 	}
 	defer response.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 16<<20))
 	if err != nil {
-		return "", err
+		return "", Usage{}, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", fmt.Errorf("llm answered %d: %s", response.StatusCode, truncate(raw, 512))
+		return "", Usage{}, fmt.Errorf("llm answered %d: %s", response.StatusCode, truncate(raw, 512))
 	}
 	var answer struct {
 		Choices []struct {
@@ -139,14 +182,29 @@ func (c *Client) Complete(ctx context.Context, system, user string) (string, err
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage map[string]any `json:"usage"`
 	}
 	if err := json.Unmarshal(raw, &answer); err != nil {
-		return "", fmt.Errorf("llm answer does not parse: %w", err)
+		return "", Usage{}, fmt.Errorf("llm answer does not parse: %w", err)
 	}
 	if len(answer.Choices) == 0 {
-		return "", errors.New("llm answered no choice")
+		return "", Usage{}, errors.New("llm answered no choice")
 	}
-	return answer.Choices[0].Message.Content, nil
+	usage := Usage{Raw: answer.Usage}
+	if v, ok := numberOf(answer.Usage["prompt_tokens"]); ok {
+		usage.PromptTokens = v
+	}
+	if v, ok := numberOf(answer.Usage["completion_tokens"]); ok {
+		usage.CompletionTokens = v
+	}
+	// One line per call: the cache shape the reorder bought is visible in
+	// the cached count, and nothing is stored anywhere.
+	if cached, ok := usage.CachedTokens(); ok {
+		log.Printf("llm: model=%s prompt=%d completion=%d cached=%d", c.model, usage.PromptTokens, usage.CompletionTokens, cached)
+	} else {
+		log.Printf("llm: model=%s prompt=%d completion=%d", c.model, usage.PromptTokens, usage.CompletionTokens)
+	}
+	return answer.Choices[0].Message.Content, usage, nil
 }
 
 // Role names of the chat messages.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,7 +65,7 @@ func quote(text string) string {
 
 func TestCompleteReadsTheChoice(t *testing.T) {
 	client, asked := fakeLLM(t, "改好了")
-	answer, err := client.Complete(context.Background(), "你是流程优化助手", "把提示词改温和些")
+	answer, _, err := client.Complete(context.Background(), "你是流程优化助手", "把提示词改温和些")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,13 +93,13 @@ func hasAuthHeader(t *testing.T, client *Client) bool {
 	}))
 	defer server.Close()
 	client.baseURL = server.URL
-	answer, err := client.Complete(context.Background(), "s", "u")
+	answer, _, err := client.Complete(context.Background(), "s", "u")
 	return err == nil && answer == "ok"
 }
 
 func TestUnconfiguredClientRefuses(t *testing.T) {
 	client := &Client{}
-	if _, err := client.Complete(context.Background(), "s", "u"); !errors.Is(err, ErrNotConfigured) {
+	if _, _, err := client.Complete(context.Background(), "s", "u"); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("error = %v, want ErrNotConfigured", err)
 	}
 	if client.Configured() {
@@ -131,7 +132,7 @@ func TestSealedAPIKeyOpensThroughTheKeyring(t *testing.T) {
 	}))
 	defer server.Close()
 	client.baseURL = server.URL
-	answer, err := client.Complete(context.Background(), "s", "u")
+	answer, _, err := client.Complete(context.Background(), "s", "u")
 	if err != nil || answer != "unsealed" {
 		t.Fatalf("answer = %q err = %v", answer, err)
 	}
@@ -144,7 +145,93 @@ func TestBrokenServerSurfacesAsAnError(t *testing.T) {
 	}))
 	defer server.Close()
 	client := &Client{baseURL: server.URL, model: "m", http: &http.Client{Timeout: 5 * time.Second}}
-	if _, err := client.Complete(context.Background(), "s", "u"); err == nil {
+	if _, _, err := client.Complete(context.Background(), "s", "u"); err == nil {
 		t.Fatal("a 500 must come back as an error")
+	}
+}
+
+// TestCompleteReportsTheUsage: the counts the endpoint reports come back
+// with the answer, the whole usage object survives in Raw, and the call
+// leaves one log line carrying the cached count.
+func TestCompleteReportsTheUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":120,"completion_tokens":8,"prompt_cache_hit_tokens":96}}`))
+	}))
+	defer server.Close()
+	client := &Client{baseURL: server.URL, model: "test-model", http: server.Client()}
+
+	var logBuf bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(previous)
+
+	answer, usage, err := client.Complete(context.Background(), "s", "u")
+	if err != nil || answer != "ok" {
+		t.Fatalf("answer = %q err = %v", answer, err)
+	}
+	if usage.PromptTokens != 120 || usage.CompletionTokens != 8 {
+		t.Errorf("usage = %+v", usage)
+	}
+	if usage.Raw["prompt_cache_hit_tokens"] != float64(96) {
+		t.Errorf("Raw must keep the whole usage object: %v", usage.Raw)
+	}
+	if cached, ok := usage.CachedTokens(); !ok || cached != 96 {
+		t.Errorf("CachedTokens = %d %v, want 96 true", cached, ok)
+	}
+	line := strings.TrimSpace(logBuf.String())
+	t.Logf("the usage line of one call: %s", line)
+	if !strings.Contains(line, "model=test-model prompt=120 completion=8 cached=96") {
+		t.Errorf("the call must leave one usage line, got %q", line)
+	}
+}
+
+// TestCachedTokensReadsTheCommonSpellings: DeepSeek reports
+// prompt_cache_hit_tokens, OpenAI nests prompt_tokens_details.cached_tokens,
+// a bare cached_tokens also reads — anything else is no cache info.
+func TestCachedTokensReadsTheCommonSpellings(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  map[string]any
+		want int
+		ok   bool
+	}{
+		{"deepseek", map[string]any{"prompt_cache_hit_tokens": float64(40)}, 40, true},
+		{"openai", map[string]any{"prompt_tokens_details": map[string]any{"cached_tokens": float64(32)}}, 32, true},
+		{"bare", map[string]any{"cached_tokens": float64(7)}, 7, true},
+		{"none", map[string]any{"prompt_tokens": float64(10)}, 0, false},
+		{"empty", nil, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := Usage{Raw: tc.raw}.CachedTokens()
+			if got != tc.want || ok != tc.ok {
+				t.Errorf("CachedTokens = %d %v, want %d %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+// TestCompleteWithoutUsageIsNoError: an endpoint that reports no usage is
+// fine — zero counts, no cache info, and the log line carries no cached=.
+func TestCompleteWithoutUsageIsNoError(t *testing.T) {
+	client, _ := fakeLLM(t, "ok")
+
+	var logBuf bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logBuf)
+	defer log.SetOutput(previous)
+
+	answer, usage, err := client.Complete(context.Background(), "s", "u")
+	if err != nil || answer != "ok" {
+		t.Fatalf("answer = %q err = %v", answer, err)
+	}
+	if usage.PromptTokens != 0 || usage.CompletionTokens != 0 || usage.Raw != nil {
+		t.Errorf("usage = %+v, want zero counts and no Raw", usage)
+	}
+	if _, ok := usage.CachedTokens(); ok {
+		t.Error("no usage reported, yet CachedTokens claims cache info")
+	}
+	if strings.Contains(logBuf.String(), "cached=") {
+		t.Errorf("no cache info, yet the log line reports one: %q", logBuf.String())
 	}
 }
