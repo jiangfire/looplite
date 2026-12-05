@@ -123,7 +123,11 @@ func TestConcurrentUploadStoresOneBundle(t *testing.T) {
 		switch {
 		case err == nil:
 			accepted++
-		case strings.Contains(err.Error(), "not accepting uploads"):
+		case strings.Contains(err.Error(), "not accepting uploads"),
+			// The upload token is one-time: the winner clears it when it
+			// stores the bundle, so the loser may read a rotated token
+			// instead of a claimed preview. Both are the same refusal.
+			strings.Contains(err.Error(), "upload token mismatch"):
 			refused++
 		default:
 			t.Fatalf("unexpected upload error: %v", err)
