@@ -1,7 +1,6 @@
 // Package authsession provides the minimal browser-session identity that
-// looplite kept after removing the SSO (PaaSID) stack: the signed-cookie User,
-// HMAC signing, the guest fallback and local avatar URL helpers. Password
-// login, personal access tokens and loopback local login all build on it.
+// looplite kept after removing the SSO (PaaSID) stack: the signed-cookie User
+// and HMAC signing. Password login and personal access tokens build on it.
 package authsession
 
 import (
@@ -13,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -21,10 +19,7 @@ import (
 	"looplite/internal/domain"
 )
 
-// ErrInvalidUsername reports a login name outside [A-Za-z0-9_.-].
-var ErrInvalidUsername = errors.New("invalid username")
-
-// User 表示当前登录或降级后的本机账号身份。
+// User 表示当前登录的本机账号身份。
 type User struct {
 	ID              int64     `json:"id"`
 	StaffID         int       `json:"staffId"`
@@ -35,7 +30,6 @@ type User struct {
 	IsGuest         bool      `json:"isGuest"`
 	IsPlatformAdmin bool      `json:"isPlatformAdmin,omitempty"`
 	AuthTime        time.Time `json:"authTime"`
-	AvatarURL       string    `json:"avatarUrl,omitempty"`
 }
 
 // ToDomain 将会话身份转换为持久化层实体 domain.User。
@@ -135,64 +129,4 @@ func ParseSignedUser(tokenStr, secret string) (*User, error) {
 		return nil, err
 	}
 	return &u, nil
-}
-
-// FallbackGuestUser 未登录时的降级访客身份。
-func FallbackGuestUser() *User {
-	return &User{LoginName: "guest", ChineseName: "访客", IsGuest: true}
-}
-
-// NormalizePhotoSpec 把任意请求规格归一化到支持的头像尺寸。
-func NormalizePhotoSpec(spec int) int {
-	switch {
-	case spec <= 0:
-		return 100
-	case spec <= 74:
-		return 48
-	case spec <= 125:
-		return 100
-	case spec <= 300:
-		return 150
-	default:
-		return 500
-	}
-}
-
-// SanitizeUsername 校验并清理登录名，去除扩展名与首尾空白，防止路径穿越。
-func SanitizeUsername(raw string) (string, error) {
-	name := strings.TrimSpace(raw)
-	if name == "" {
-		return "", ErrInvalidUsername
-	}
-
-	// 去除可能携带的 .png / .jpg / .jpeg 扩展名
-	lower := strings.ToLower(name)
-	for _, ext := range []string{".png", ".jpg", ".jpeg"} {
-		if strings.HasSuffix(lower, ext) {
-			name = name[:len(name)-len(ext)]
-			break
-		}
-	}
-	name = strings.TrimSpace(name)
-	if name == "" || strings.Contains(name, "..") || strings.Contains(name, "/") || strings.Contains(name, "\\") {
-		return "", ErrInvalidUsername
-	}
-
-	for _, r := range name {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.') {
-			return "", ErrInvalidUsername
-		}
-	}
-
-	return name, nil
-}
-
-// AvatarURL 返回指定登录名与规格的本地头像相对 API 访问路径。
-func AvatarURL(username string, spec int) string {
-	cleanName, err := SanitizeUsername(username)
-	if err != nil {
-		return ""
-	}
-	normSpec := NormalizePhotoSpec(spec)
-	return fmt.Sprintf("/api/auth/photo/%d/%s.png", normSpec, url.PathEscape(cleanName))
 }

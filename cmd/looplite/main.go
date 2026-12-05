@@ -20,7 +20,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -135,21 +134,17 @@ func main() {
 	stopScheduler := startScheduler(store)
 	defer stopScheduler()
 
-	listener, inherited, err := listenMain(listenAddr)
+	listener, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		log.Fatal(err)
-	}
-	if inherited {
-		log.Printf("inherited listener %s from pid %d", listener.Addr(), os.Getppid())
 	}
 	log.Printf("storage driver=%s", storageDriver(resolved))
 
 	server := &http.Server{Handler: router, ReadHeaderTimeout: 10 * time.Second}
-	var handedOver atomic.Bool
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		waitForShutdown(server, listener, &handedOver)
+		waitForShutdown(server)
 	}()
 
 	displayAddr := listener.Addr().String()
@@ -163,35 +158,19 @@ func main() {
 	} else {
 		log.Printf("LoopLite listening on http://%s", displayAddr)
 	}
-	signalReady(handoverStatus)
-	if err := serve(); err != nil && err != http.ErrServerClosed && !handedOver.Load() {
+	if err := serve(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 	<-stopped
 }
 
-// waitForShutdown handles the signals the platform reacts to. SIGHUP hands
-// the listener to a freshly started binary so a deploy does not drop
-// requests; SIGINT and SIGTERM stop the process.
-func waitForShutdown(server *http.Server, listener net.Listener, handedOver *atomic.Bool) {
+// waitForShutdown stops the process on SIGINT or SIGTERM: in-flight requests
+// get the drain timeout to finish, then the listener closes.
+func waitForShutdown(server *http.Server) {
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	for received := range signals {
-		if received == syscall.SIGHUP {
-			successor, err := handover(listener, handoverReadyTimeout)
-			if err != nil {
-				log.Printf("handover failed, this process keeps serving: %v", err)
-				continue
-			}
-			handedOver.Store(true)
-			server.SetKeepAlivesEnabled(false)
-			_ = listener.Close()
-			log.Printf("handover complete: pid %d serves new requests", successor.Pid)
-			break
-		}
-		log.Printf("shutting down on %s", received)
-		break
-	}
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	received := <-signals
+	log.Printf("shutting down on %s", received)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), resolveDrainTimeout())
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
@@ -215,9 +194,11 @@ func resolveDSN(flagValue string) string {
 }
 
 // resolveDrainTimeout bounds how long a stopping process waits for in-flight
-// requests before it closes the listener.
+// requests before it closes the listener. The platform's requests are short —
+// claiming, writing back, listing — so the default is seconds, not the hours
+// a zero-downtime deploy would need.
 func resolveDrainTimeout() time.Duration {
-	const fallback = 120 * time.Minute
+	const fallback = 30 * time.Second
 	raw := strings.TrimSpace(os.Getenv("LOOPLITE_DRAIN_TIMEOUT"))
 	if raw == "" {
 		return fallback

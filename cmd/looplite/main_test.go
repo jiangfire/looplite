@@ -28,8 +28,8 @@ func TestResolveDSNPrefersTheFlagOverTheEnvironment(t *testing.T) {
 
 func TestResolveDrainTimeout(t *testing.T) {
 	t.Setenv("LOOPLITE_DRAIN_TIMEOUT", "")
-	if got := resolveDrainTimeout(); got != 120*time.Minute {
-		t.Fatalf("default drain timeout = %s, want 120m", got)
+	if got := resolveDrainTimeout(); got != 30*time.Second {
+		t.Fatalf("default drain timeout = %s, want 30s", got)
 	}
 	t.Setenv("LOOPLITE_DRAIN_TIMEOUT", "90s")
 	if got := resolveDrainTimeout(); got != 90*time.Second {
@@ -37,7 +37,7 @@ func TestResolveDrainTimeout(t *testing.T) {
 	}
 	for _, raw := range []string{"bogus", "0", "-1m"} {
 		t.Setenv("LOOPLITE_DRAIN_TIMEOUT", raw)
-		if got := resolveDrainTimeout(); got != 120*time.Minute {
+		if got := resolveDrainTimeout(); got != 30*time.Second {
 			t.Fatalf("drain timeout for %q = %s, want the default", raw, got)
 		}
 	}
