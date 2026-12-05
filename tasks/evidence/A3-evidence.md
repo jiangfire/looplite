@@ -18,8 +18,8 @@
 | A3 diff 规模 | `67ff298..0947124`(4 个提交):31 files changed,+3553/−33 |
 | 自有 commit 总数 | 35(测量于 `0947124`:`git rev-list --count 07bab9c..HEAD`;A2 末为 31) |
 | 与导入点总 diff | `07bab9c..0947124`(实测见下方复现命令) |
-| 推送 | 本证据包提交后随 main 一次普通 push(快进,非强推,SSH);A4 仍独占历史重写与强推 |
-| origin tip(推送后) | 见本节末尾补记(经 `git ls-remote`(SSH) 实测;HTTPS fetch 路径受网络重置影响,不影响 push 结果) |
+| 推送 | **已推送**:`67ff298..b3d506e` 一次普通 push(快进,非强推,SSH);A4 仍独占历史重写与强推 |
+| origin tip(推送后) | `b3d506ec341b2643b67c171fa9e3182a60c9e37b`(证据包提交 `b3d506e`),与本地 `main` 一致(经 `git ls-remote`(SSH) 实测;HTTPS fetch 路径受网络重置影响,不影响 push 结果;本补记落档后另起一次 push,方法与结果同上) |
 
 > **上游代码仍存在于公开历史,尚未清除。** A4 处理。
 
