@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"looplite/internal/domain"
@@ -16,6 +17,15 @@ import (
 // feet: another agent claimed it first, or a write-back ran with a version
 // that is no longer current.
 var ErrWorkOrderConflict = errors.New("work order was changed by someone else")
+
+// workOrderSeq disambiguates work order ids minted inside the same clock tick.
+var workOrderSeq atomic.Int64
+
+// NewWorkOrderID mints a work order id. Every exit that opens an order — the
+// HTTP route, the schedule trigger — mints it here.
+func NewWorkOrderID() string {
+	return fmt.Sprintf("wo-%013d-%04d", time.Now().UTC().UnixNano(), workOrderSeq.Add(1)%10000)
+}
 
 // WorkOrdersRepo owns the work orders: the unit the platform hands out.
 type WorkOrdersRepo struct {

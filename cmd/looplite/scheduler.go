@@ -1,0 +1,47 @@
+package main
+
+// The schedule trigger of D19: a ticker fires the rules whose stored next run
+// has passed. Firing generates one open, claimable work order per occurrence
+// — the platform dispatches work, it never runs it.
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"looplite/internal/repo"
+)
+
+// scheduleTickInterval is how often the trigger looks for due rules. Cron
+// expressions have minute granularity, so half a minute loses nothing.
+const scheduleTickInterval = 30 * time.Second
+
+// startScheduler runs the trigger until the returned stop is called.
+func startScheduler(store *repo.Store) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		ticker := time.NewTicker(scheduleTickInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				fireDueRules(store, now.UTC())
+			}
+		}
+	}()
+	return cancel
+}
+
+// fireDueRules fires every rule due at the given moment and logs what
+// happened: each generated order, and each rule that could not build one.
+func fireDueRules(store *repo.Store, now time.Time) {
+	fired, problems := store.FireDueScheduleRules(now)
+	for _, order := range fired {
+		log.Printf("schedule: generated work order %s (%s)", order.ID, order.Title)
+	}
+	for _, err := range problems {
+		log.Printf("schedule: %v", err)
+	}
+}

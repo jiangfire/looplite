@@ -132,6 +132,9 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := httpapi.New(store, previews)
 
+	stopScheduler := startScheduler(store)
+	defer stopScheduler()
+
 	listener, inherited, err := listenMain(listenAddr)
 	if err != nil {
 		log.Fatal(err)

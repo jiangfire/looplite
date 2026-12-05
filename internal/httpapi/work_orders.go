@@ -5,12 +5,9 @@ package httpapi
 // the concurrency contract on every write.
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-	"sync/atomic"
-	"time"
 
 	"looplite/internal/apperr"
 	"looplite/internal/domain"
@@ -105,7 +102,7 @@ func (h *workOrdersHandlers) create(c *gin.Context) {
 		return
 	}
 	order := domain.WorkOrder{
-		ID:                  newWorkOrderID(),
+		ID:                  repo.NewWorkOrderID(),
 		ProjectID:           strings.TrimSpace(body.ProjectID),
 		Title:               strings.TrimSpace(body.Title),
 		Requirement:         body.Requirement,
@@ -128,7 +125,7 @@ func (h *workOrdersHandlers) create(c *gin.Context) {
 			failErr(c, err)
 			return
 		}
-		acceptance, err := flowAcceptance(def)
+		acceptance, err := workflow.FlowAcceptance(def)
 		if err != nil {
 			failErr(c, err)
 			return
@@ -576,26 +573,6 @@ func orderJSON(order domain.WorkOrder, who caller, mentioned bool) gin.H {
 	}
 }
 
-// flowAcceptance gathers the acceptance conditions of every node of a
-// template, in node order. They are the whole flow's definition of done,
-// judged one by one at the manual gate. A condition id declared on two nodes
-// is a template authoring error, not something to silently rename.
-func flowAcceptance(def domain.WorkflowDefinition) ([]domain.AcceptanceItem, error) {
-	seen := map[string]string{}
-	var out []domain.AcceptanceItem
-	for _, node := range def.Nodes {
-		for _, item := range node.Acceptance {
-			if owner, dup := seen[item.ID]; dup {
-				return nil, fmt.Errorf("%w: acceptance %q is declared on nodes %q and %q",
-					workflow.ErrInvalidTemplate, item.ID, owner, node.ID)
-			}
-			seen[item.ID] = node.ID
-			out = append(out, item)
-		}
-	}
-	return out, nil
-}
-
 // authorKind maps the credential kind onto the comment author kind.
 func authorKind(who caller) string {
 	if who.Human {
@@ -612,12 +589,4 @@ func truthy(raw string) bool {
 	default:
 		return false
 	}
-}
-
-// workOrderSeq disambiguates work order ids minted inside the same clock tick.
-var workOrderSeq atomic.Int64
-
-// newWorkOrderID mints a work order id.
-func newWorkOrderID() string {
-	return fmt.Sprintf("wo-%013d-%04d", time.Now().UTC().UnixNano(), workOrderSeq.Add(1)%10000)
 }

@@ -131,9 +131,12 @@ CREATE TABLE IF NOT EXISTS `schedule_rules` (
   `name` text,
   `cron` text,
   `enabled` numeric,
+  `project_id` text,
   `flow_template_id` text,
   `title` text,
   `requirement` text,
+  `acceptance` text,
+  `next_run` datetime,
   `created_at` datetime,
   `updated_at` datetime
 );

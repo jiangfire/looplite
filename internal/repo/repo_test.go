@@ -250,7 +250,7 @@ func TestScheduleRuleParsesItsExpressionBeforeStoring(t *testing.T) {
 
 	rule := domain.ScheduleRule{
 		ID: "daily", Name: "daily build", Cron: "0 9 * * *", Enabled: true,
-		Title: "daily build", Requirement: "build the project",
+		ProjectID: "p1", Title: "daily build", Requirement: "build the project",
 	}
 	if err := store.PutScheduleRule(rule); err != nil {
 		t.Fatal(err)

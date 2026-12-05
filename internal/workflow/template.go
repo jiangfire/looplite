@@ -333,3 +333,23 @@ func RemainingGates(def domain.WorkflowDefinition, fromNodeID string) ([]domain.
 		current = next
 	}
 }
+
+// FlowAcceptance gathers the acceptance conditions of every node of a
+// template, in node order. They are the whole flow's definition of done,
+// judged one by one at the manual gate. A condition id declared on two nodes
+// is a template authoring error, not something to silently rename.
+func FlowAcceptance(def domain.WorkflowDefinition) ([]domain.AcceptanceItem, error) {
+	seen := map[string]string{}
+	var out []domain.AcceptanceItem
+	for _, node := range def.Nodes {
+		for _, item := range node.Acceptance {
+			if owner, dup := seen[item.ID]; dup {
+				return nil, fmt.Errorf("%w: acceptance %q is declared on nodes %q and %q",
+					ErrInvalidTemplate, item.ID, owner, node.ID)
+			}
+			seen[item.ID] = node.ID
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}

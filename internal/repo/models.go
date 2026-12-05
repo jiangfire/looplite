@@ -233,9 +233,12 @@ type scheduleRuleRow struct {
 	Name           string     `gorm:"column:name;size:255"`
 	Cron           string     `gorm:"column:cron;size:128"`
 	Enabled        bool       `gorm:"column:enabled"`
+	ProjectID      string     `gorm:"column:project_id;size:64"`
 	FlowTemplateID string     `gorm:"column:flow_template_id;size:64"`
 	Title          string     `gorm:"column:title;size:255"`
 	Requirement    string     `gorm:"column:requirement;type:text"`
+	Acceptance     []byte     `gorm:"column:acceptance;type:text"`
+	NextRun        *time.Time `gorm:"column:next_run;index:idx_schedule_rules_due"`
 	Created        *time.Time `gorm:"column:created_at"`
 	Updated        *time.Time `gorm:"column:updated_at"`
 }
