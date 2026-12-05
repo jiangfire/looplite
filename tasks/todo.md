@@ -74,14 +74,14 @@
 
 ## Task A4: 剔除上游代码历史,重写 git 历史
 
-- [ ] Task A4: 用 git filter-repo 剔除上游路径(不用另起干净仓库——会丢 10 个自有 commit)
-  - [ ] pip install git-filter-repo,确认 git filter-repo --version 可用(装不上则报告,不用其他工具硬凑)
-  - [ ] 先在本地副本演练一次(复制仓库到临时目录),演练结果报核后再动真实仓库
-  - [ ] 剔除集 = git show 07bab9c --numstat --format="" 导出的 3046 条文件清单
-  - [ ] 自有 commit 修改过的 651 个文件逐条判定:最终树仍在且为重写版本则保留最终版本,最终树已无则历史版本一并剔除
-  - [ ] 强推前在远程留 backup-pre-rewrite 标记,确认新历史可用后再删
-  - 验收:①历史中不再含上游导入文件(rev-list --all --objects 逐对象检查);②10 个自有 commit 仍在且统计与基线一致(10 commit,净 +5888/−34181);③git ls-remote --heads origin 强推已生效,远程 tip 与本地一致;④工作树与剔除前完全一致;⑤证据包附规则文件/演练结果/对象数对比/强推前后 tip;⑥如实标注 GitHub 侧旧对象需等 GC
-  - 纪律:演练中发现规则会误删自有 commit 或改变最终树内容时停下报告,不放宽规则
+- [x] Task A4: 用 git filter-repo 剔除上游路径(不用另起干净仓库——会丢 10 个自有 commit) —— 监督核准收卡(2026-12-05),证据包 `tasks/evidence/A4-evidence.md`(commit `3a4e29e`);改写 tip `4fb4d16`,证据提交后 tip `3a4e29e`
+  - [x] pip install git-filter-repo,确认 git filter-repo --version 可用(装不上则报告,不用其他工具硬凑) —— 实测 2.47.0 可用
+  - [x] 先在本地副本演练一次(复制仓库到临时目录),演练结果报核后再动真实仓库 —— 两轮演练均报核通过(一轮路径法、二轮 blob 定向清洗),真仓执行经监督授权
+  - [x] 剔除集 = git show 07bab9c --numstat --format="" 导出的 3046 条文件清单 —— **终版规则偏离**:改为「全历史路径并集(3168)∖ 最终树(181)= 2987」,理由见证据包第 2 节(3046 字面清单漏 Initial commit 文件与 Initial→import 间未变路径,演练 1 残留 94~98)
+  - [x] 自有 commit 修改过的 651 个文件逐条判定:最终树仍在且为重写版本则保留最终版本,最终树已无则历史版本一并剔除 —— 终态语义由终版规则覆盖;38 自有 commit 全保留(旧基线「10 commit/+5888/−34181」系 A0 期快照,作废)
+  - [x] 强推前在远程留 backup-pre-rewrite 标记,确认新历史可用后再删 —— 标记打在旧史 `100024d` 并先推远端;**监督裁决:保留至 Checkpoint A 通过后再删(远端+本地),删后补记**
+  - [x] 验收:①历史中不再含上游导入文件(rev-list --all --objects 逐对象检查)—— 三分类(逐字/行尾归一/改名还原)实测 **0/0/0**;②自有 commit 全保留(40 = Initial+import+38 自有,subject 逐条一致,唯一例外为 filter-repo 内建短哈希重映射);③git ls-remote --heads origin 强推已生效,远程 tip 与本地一致(`3a4e29e`);④工作树与剔除前完全一致(`HEAD^{tree}` = `9fb3c8321b37602bb0cc6841b7d69dbbdef84c73`,逐文件一致);⑤证据包附规则文件/演练结果/对象数对比(4810→615)/强推前后 tip;⑥如实标注 GitHub 侧旧对象需等 GC(证据包第 1 节)
+  - [x] 纪律:演练中发现规则会误删自有 commit 或改变最终树内容时停下报告,不放宽规则 —— 全程遵守;走查用临时 worktree 于动刀前移除并 prune,窗口内零代码改动
 
 ## Checkpoint A
 
