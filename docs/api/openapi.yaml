@@ -318,6 +318,10 @@ paths:
         rejects. Approve closes the order; reject sends it back to in_progress
         and the note lands in the discussion thread, so the agent reads why
         its work came back.
+
+        The body must carry `decision` — "approve" or "reject"; a body with
+        only the per-condition results is refused — together with
+        `expectedVersion` and one result per acceptance condition.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:

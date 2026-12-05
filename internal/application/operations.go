@@ -34,18 +34,23 @@ func PublicOperations() []Operation {
 		{
 			Name: "claim_work_order", Method: "POST", Path: "/api/work-orders/{id}/claim",
 			Description: "Claim an open work order. Body: expectedVersion. The answer carries the node snapshot " +
-				"(role brief, node-level acceptance conditions, gates, remaining gates) and the resource versions locked at claim time.",
+				"(role brief, node-level acceptance conditions, gates, remaining gates) and the resource versions locked at claim time. " +
+				"expectedVersion is required: it is the version the order currently holds, and a stale one is refused.",
 		},
 		{
 			Name: "update_work_order", Method: "PATCH", Path: "/api/work-orders/{id}",
 			Description: "Update a work order. Body: expectedVersion plus action (start, progress, block, unblock, release, " +
 				"comment, output, acceptance) with the fields the action needs: body, comment, mentions, outputs, acceptanceResults. " +
-				"Without an action, a human edits title, requirement or acceptance conditions.",
+				"Without an action, a human edits title, requirement or acceptance conditions. " +
+				"Each action has its own required fields: progress, block and comment need body; " +
+				"output needs a non-empty outputs array (one entry per artifact: kind, title, and an optional url); " +
+				"acceptance needs a non-empty acceptanceResults array (one entry per acceptance condition).",
 		},
 		{
 			Name: "submit_work_order", Method: "POST", Path: "/api/work-orders/{id}/submit",
 			Description: "Submit a work order for the manual gate. Body: expectedVersion and acceptanceResults — " +
-				"the agent's self-evaluation of every acceptance condition.",
+				"the agent's self-evaluation of every acceptance condition. " +
+				"Both are required: every required acceptance condition needs a verdict before the human judges the order.",
 		},
 		{
 			Name: "list_resources", Method: "GET", Path: "/api/resources", ReadOnly: true,
