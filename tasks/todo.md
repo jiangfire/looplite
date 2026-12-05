@@ -124,14 +124,14 @@
 
 ## Task A-DEMO: 真端点「提出→判定」演示(一次运行,零改码)
 
-- [ ] Task A-DEMO:监督开卡(msg_28cc12b86ee5,Owner 已配 .env),范围=真 completion 进决策链的一次运行事实,预算 ≤7 次真实调用(预检 1 + 弧 4 + 诊断 2),任何代码不许动——证据包 `tasks/evidence/A-DEMO-evidence.md`
+- [x] Task A-DEMO:监督开卡(msg_28cc12b86ee5,Owner 已配 .env),范围=真 completion 进决策链的一次运行事实,预算 ≤7 次真实调用(实耗 5),任何代码零改动——证据包 `tasks/evidence/A-DEMO-evidence.md`。**监督裁决:通过,收口**(msg_dbdb9ec32748,2026-12-05;六项核验在保留现场上独立核过、未重跑未耗调用;结论=护栏对真实模型的过度发挥有效,比预期的 auto_effective 更有证明力)
   - [x] 预检通(1/7):deepseek-flash 存在且在答(推理型,reasoning_content,推理 token 计入 completion);usage 实数 prompt=31/completion=1/cached=0,端点双拼写+miss 都回报;key 全程 <redacted>(curl --config 临时文件用后删)
   - [x] 阻断停报(msg_0d8528d81b43):模板无 HTTP/MCP 写口、账户无注册端点;监督裁决(msg_165ab059d2ee)=模板走 004 种子选 payload 最小者(test-flow 1159B)、账户用 committed 工具 tasks/evidence/a4/walkseed;e2e 代建方案被更优工具替代(零副作用),PublishFlowTemplate 措辞不精确已认(walkflow:74 也调)
   - [x] 开跑前一行已报(msg_1ee1529c9f3a):test-flow + payload 字节实测表
   - [x] 演示弧跑通(2026-12-05):20 单 done(纯 HTTP)+ 4 次真实调用;提案一 pending/risk_high(HIGH_TRANSITION,真模型超指令动流转,未裁决留人工队列);提案二 pending/risk_high(HIGH_ACCEPTANCE×2+HIGH_NODE_SET+HIGH_SCOPE+HIGH_TRANSITION×2,真模型自行裁掉 2 节点)→ 人工 adopt 发 v2;**第二次草稿调用 cached=512/696——前缀缓存真端点实命中**;token 合计 prompt=1598/completion=9203/cached=512,预算 5/7
   - [x] 证据包回填(四条 usage 日志行原文+合计表+提案弧 API 要点+现场路径)+摘要 `# llm_endpoint=real-deepseek`;现场保留在 chat-scratch a-demo/(库/日志/提案原文/脚本)
   - [x] 一次性报送监督(msg_8dfa17cd4eb4);证据提交 789a723 的 CI run `47531791894` 三 job 全绿
-  - [ ] 监督在库副本独立核 + 验收
+  - [x] 监督在库副本独立核 + 验收通过(msg_dbdb9ec32748);现场保留原位不删(demo.db/server.log/answers 等 Owner 或监督复查)
 
 ## 开放问题(等用户答案)
 
