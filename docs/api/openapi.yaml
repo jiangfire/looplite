@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LoopLite API
-  version: 0.1.0
+  version: 0.2.0
   summary: The HTTP surface of the LoopLite task dispatcher.
   description: |
     LoopLite is a task dispatcher. It keeps a requirement pool, a resource
@@ -9,20 +9,27 @@ info:
     work-order state machine. Agents claim work orders, report progress and
     hand back outputs; the platform itself never runs a CLI.
 
-    This document describes the service-level endpoints that the current
-    skeleton serves. The domain endpoints of the workflow, work-order and
-    resource-hub domains are published here when their handlers exist.
+    Two kinds of callers share this API: humans with a browser session and
+    agents with a personal access token (`Authorization: Bearer llp_...`).
+    Routes marked as human-only refuse tokens. Every write carries
+    `expectedVersion`: the compare-and-swap convention is how a caller learns
+    that the order changed under its feet (409 on a stale version, 400 on an
+    illegal state move).
   license:
     name: Apache-2.0
     url: https://www.apache.org/licenses/LICENSE-2.0
 servers:
   - url: /
     description: The deployment that serves this API.
+security:
+  - bearerAuth: []
+  - sessionCookie: []
 paths:
   /api/health:
     get:
       operationId: health_get
       summary: Report that the process is up.
+      security: []
       description: |
         Returns the service name, how long the process has been running and
         whether the preview service is available. The endpoint never touches
@@ -55,9 +62,10 @@ paths:
     get:
       operationId: openapi_get
       summary: Read this contract.
+      security: []
       description: |
-        The MCP exit builds every tool input schema from this document, so a
-        caller and an agent read the same contract.
+        The HTTP and MCP exits share one operation catalog; this document is
+        the human-readable half of that contract.
       responses:
         "200":
           description: The OpenAPI document.
@@ -65,3 +73,714 @@ paths:
             application/yaml:
               schema:
                 type: string
+  /api/work-orders:
+    get:
+      operationId: list_work_orders
+      summary: List work orders.
+      description: |
+        The board both sides read. Each order carries `assignedToMe` and
+        `mentionsMe` flags for the caller, so an agent polls its queue and a
+        human polls the orders that mention them.
+      parameters:
+        - { name: status, in: query, schema: { type: string }, description: "open, claimed, in_progress, blocked, in_review, done, cancelled" }
+        - { name: projectId, in: query, schema: { type: string } }
+        - { name: flowTemplateId, in: query, schema: { type: string } }
+        - { name: assignedToMe, in: query, schema: { type: boolean } }
+        - { name: mentionsMe, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: The matching orders.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrder" }
+                  total: { type: integer }
+                required: [orders, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      operationId: create_work_order
+      summary: Open a work order.
+      description: |
+        With a `flowTemplateId` the order locks the current template version
+        and its acceptance conditions become the union of the conditions the
+        template declares on its nodes. Agents create orders too: a test flow
+        files its defect orders this way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectId: { type: string }
+                title: { type: string }
+                requirement: { type: string }
+                issueId: { type: string }
+                parentIssueId: { type: string }
+                sourceWorkOrderId: { type: string }
+                relatedWorkOrderIds: { type: array, items: { type: string } }
+                flowTemplateId: { type: string }
+                acceptance:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceItem" }
+              required: [projectId, title]
+      responses:
+        "201":
+          description: The order was opened.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                required: [workOrder]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/work-orders/{id}:
+    get:
+      operationId: get_work_order
+      summary: Read one work order.
+      description: The order plus its whole collaboration surface.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The order and its discussion, timeline, verdicts and watchers.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  comments:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrderComment" }
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/WorkOrderEvent" }
+                  acceptanceResults:
+                    type: array
+                    items: { $ref: "#/components/schemas/AcceptanceResult" }
+                  watchers:
+                    type: array
+                    items: { type: string }
+                required: [workOrder, comments, events, acceptanceResults, watchers]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: update_work_order
+      summary: Write back progress, or edit the requirement.
+      description: |
+        With an `action` this is the agent's write-back and drives the state
+        machine: start, progress, block, unblock, release move the order;
+        comment, output and acceptance touch the collaboration surface without
+        moving it. Without an `action` a human edits title, requirement or the
+        acceptance conditions.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                action:
+                  type: string
+                  enum: [start, progress, block, unblock, release, comment, output, acceptance]
+                body: { type: string, description: "Progress note or block reason." }
+                comment: { type: string }
+                mentions:
+                  type: array
+                  items: { type: string }
+                  description: Login names the comment mentions.
+                outputs:
+                  type: array
+                  items: { $ref: "#/components/schemas/WorkOrderOutput" }
+                acceptanceResults:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceResult" }
+                title: { type: string, description: "Human edit, no action." }
+                requirement: { type: string, description: "Human edit, no action." }
+                acceptance:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceItem" }
+                  description: "Human edit, no action."
+              required: [expectedVersion]
+      responses:
+        "200":
+          description: The order after the write.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  version: { type: integer }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/work-orders/{id}/claim:
+    post:
+      operationId: claim_work_order
+      summary: Claim an open work order.
+      description: |
+        The claim locks the baseline: the node snapshot of the template
+        version the order was created with, and the current version of every
+        resource the node declares. The answer carries both, so the agent
+        works against exactly what it was handed.
+
+        On an order that is already held, a human may pass `claimant` to hand
+        the order over (改派); the timeline records the handoff.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                claimant:
+                  type: string
+                  description: "Human only: claim on behalf of, or hand over to, this login."
+              required: [expectedVersion]
+      responses:
+        "200":
+          description: The claimed order with its locked baseline.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  version: { type: integer }
+                required: [workOrder, version]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/work-orders/{id}/submit:
+    post:
+      operationId: submit_work_order
+      summary: Submit a work order for the manual gate.
+      description: |
+        The agent files its self-evaluation of the acceptance conditions with
+        the submission; every required condition needs a verdict before the
+        human spends time on the gate. A re-submission replaces the agent's
+        previous verdicts.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                acceptanceResults:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceResult" }
+              required: [expectedVersion]
+      responses:
+        "200":
+          description: The order, now in review.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  version: { type: integer }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/work-orders/{id}/review:
+    post:
+      operationId: review_work_order
+      summary: The manual gate — approve or reject. Humans only.
+      description: |
+        A human judges the acceptance conditions one by one and approves or
+        rejects. Approve closes the order; reject sends it back to in_progress
+        and the note lands in the discussion thread, so the agent reads why
+        its work came back.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                decision:
+                  type: string
+                  enum: [approve, reject]
+                note: { type: string }
+                acceptanceResults:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceResult" }
+              required: [expectedVersion, decision]
+      responses:
+        "200":
+          description: The order after the verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  version: { type: integer }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/work-orders/{id}/comments:
+    post:
+      operationId: comment_work_order
+      summary: Append to the discussion thread.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: { type: string }
+                mentions:
+                  type: array
+                  items: { type: string }
+              required: [body]
+      responses:
+        "201":
+          description: The stored comment.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  comment: { $ref: "#/components/schemas/WorkOrderComment" }
+                required: [comment]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/work-orders/{id}/outputs:
+    post:
+      operationId: output_work_order
+      summary: Append delivered artifacts to an order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                outputs:
+                  type: array
+                  items: { $ref: "#/components/schemas/WorkOrderOutput" }
+              required: [expectedVersion, outputs]
+      responses:
+        "200":
+          description: The order with its outputs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workOrder: { $ref: "#/components/schemas/WorkOrder" }
+                  version: { type: integer }
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/work-orders/{id}/watchers:
+    post:
+      operationId: watch_work_order
+      summary: Follow or unfollow an order.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                watch: { type: boolean }
+              required: [watch]
+      responses:
+        "200":
+          description: The watchers of the order.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watchers:
+                    type: array
+                    items: { type: string }
+                required: [watchers]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/resources:
+    get:
+      operationId: list_resources
+      summary: List the resource repository.
+      description: |
+        Without filters the answer is the current version of every resource.
+        With `id` it is every version of that resource; with `id` and
+        `version`, exactly that one.
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [cli_config, skill, mcp_server] } }
+        - { name: id, in: query, schema: { type: string } }
+        - { name: version, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The matching resources.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/ResourceVersion" }
+                  total: { type: integer }
+                required: [resources, total]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      operationId: publish_resource
+      summary: Publish a resource as the next version. Humans only.
+      description: |
+        Publishing is how a resource changes: every publish is a new version
+        and exactly one version is current. An MCP server definition with a
+        `url` is probed at publish, so the catalog says whether the definition
+        answers; a stdio definition is handed out, never probed — the platform
+        never runs what it stores.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type:
+                  type: string
+                  enum: [cli_config, skill, mcp_server]
+                id: { type: string }
+                content:
+                  description: "The resource itself: a configuration fragment for cli_config, a file tree for skill, a service definition for mcp_server."
+              required: [type, id, content]
+      responses:
+        "201":
+          description: The published version.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resource: { $ref: "#/components/schemas/ResourceVersion" }
+                required: [resource]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/resources/{type}/{id}:
+    get:
+      operationId: get_resource
+      summary: Read one resource.
+      parameters:
+        - { name: type, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, schema: { type: integer, minimum: 1 }, description: "Pin a version; otherwise the current one." }
+      responses:
+        "200":
+          description: The resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resources:
+                    type: array
+                    items: { $ref: "#/components/schemas/ResourceVersion" }
+                  total: { type: integer }
+                required: [resources, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/auth/tokens:
+    post:
+      operationId: mint_token
+      summary: Mint a personal access token. Humans only.
+      description: The plaintext is answered exactly once, in this response.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+      responses:
+        "201":
+          description: The minted token and its plaintext.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: object
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      prefix: { type: string }
+                      createdAt: { type: string, format: date-time }
+                    required: [id, name, prefix, createdAt]
+                  plaintext: { type: string }
+                required: [token, plaintext]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    get:
+      operationId: list_tokens
+      summary: List the caller's tokens, without hashes or secrets.
+      responses:
+        "200":
+          description: The caller's tokens.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        prefix: { type: string }
+                        retrievable: { type: boolean }
+                        lastUsedAt: { type: [string, "null"], format: date-time }
+                        expiresAt: { type: [string, "null"], format: date-time }
+                        createdAt: { type: string, format: date-time }
+                        revokedAt: { type: [string, "null"], format: date-time }
+                      required: [id, name, prefix, createdAt]
+                  total: { type: integer }
+                required: [tokens, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/tokens/{id}:
+    delete:
+      operationId: revoke_token
+      summary: Revoke a token. Humans only.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The token was revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked: { type: string }
+                required: [revoked]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A personal access token (`llp_...`) minted from a browser session.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: looplite_session
+  responses:
+    Invalid:
+      description: The request is malformed or the state move is illegal.
+    Unauthenticated:
+      description: No valid session cookie or bearer token.
+    Forbidden:
+      description: The credential kind or the holder does not allow this action.
+    NotFound:
+      description: The addressed object does not exist.
+    Conflict:
+      description: A stale expectedVersion or a state conflict.
+  schemas:
+    WorkOrder:
+      type: object
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        number: { type: integer }
+        title: { type: string }
+        requirement: { type: string }
+        issueId: { type: string }
+        parentIssueId: { type: string }
+        sourceWorkOrderId: { type: string }
+        relatedWorkOrderIds: { type: array, items: { type: string } }
+        flowTemplateId: { type: string }
+        flowTemplateVersion: { type: integer }
+        flowNodeId: { type: string }
+        nodeSnapshot: { $ref: "#/components/schemas/NodeSnapshot" }
+        resources:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              id: { type: string }
+              version: { type: integer }
+            required: [type, id, version]
+        acceptance:
+          type: array
+          items: { $ref: "#/components/schemas/AcceptanceItem" }
+        status:
+          type: string
+          enum: [open, claimed, in_progress, blocked, in_review, done, cancelled]
+        version: { type: integer }
+        claimedBy: { type: string }
+        claimedAt: { type: [string, "null"], format: date-time }
+        outputs:
+          type: array
+          items: { $ref: "#/components/schemas/WorkOrderOutput" }
+        review: { $ref: "#/components/schemas/WorkOrderReview" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        assignedToMe: { type: boolean }
+        mentionsMe: { type: boolean }
+        actions:
+          type: array
+          items: { type: string }
+          description: The actions the state machine accepts from the current status.
+      required: [id, projectId, number, title, status, version, createdAt, updatedAt, assignedToMe, mentionsMe, actions]
+    NodeSnapshot:
+      type: object
+      description: The locked baseline of the node the order was claimed on.
+      properties:
+        nodeId: { type: string }
+        name: { type: string }
+        type: { type: string, enum: [agent, approval] }
+        rolePrompt: { type: string }
+        nodePrompt: { type: string }
+        taskPrompt: { type: string }
+        acceptance:
+          type: array
+          items: { $ref: "#/components/schemas/AcceptanceItem" }
+        gates:
+          type: array
+          items: { type: object }
+        requiredResources:
+          type: array
+          items:
+            type: object
+            properties:
+              type: { type: string }
+              id: { type: string }
+              version: { type: integer }
+            required: [type, id]
+        remainingGates:
+          type: array
+          items:
+            type: object
+            properties:
+              nodeId: { type: string }
+              name: { type: string }
+            required: [nodeId, name]
+      required: [nodeId, name, type]
+    AcceptanceItem:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        required: { type: boolean }
+      required: [id, title]
+    AcceptanceResult:
+      type: object
+      properties:
+        acceptanceId: { type: string }
+        verdict: { type: string, enum: [pass, fail] }
+        note: { type: string }
+      required: [acceptanceId, verdict]
+    WorkOrderComment:
+      type: object
+      properties:
+        id: { type: string }
+        workOrderId: { type: string }
+        author: { type: string }
+        authorKind: { type: string, enum: [agent, human] }
+        body: { type: string }
+        mentions: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+      required: [id, workOrderId, author, authorKind, body, createdAt]
+    WorkOrderEvent:
+      type: object
+      description: One entry of the timeline; a handoff is an event of type handoff.
+      properties:
+        id: { type: string }
+        workOrderId: { type: string }
+        type: { type: string }
+        actor: { type: string }
+        nodeId: { type: string }
+        detail: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, workOrderId, type, actor, createdAt]
+    WorkOrderOutput:
+      type: object
+      properties:
+        kind: { type: string, description: "pr, branch, file, link, report, ..." }
+        title: { type: string }
+        url: { type: string }
+      required: [kind, title]
+    WorkOrderReview:
+      type: object
+      properties:
+        decision: { type: string, enum: [approved, rejected] }
+        reviewer: { type: string }
+        note: { type: string }
+        reviewedAt: { type: string, format: date-time }
+      required: [decision, reviewer, reviewedAt]
+    ResourceVersion:
+      type: object
+      properties:
+        type: { type: string, enum: [cli_config, skill, mcp_server] }
+        id: { type: string }
+        version: { type: integer }
+        current: { type: boolean }
+        publishedAt: { type: string, format: date-time }
+        content:
+          description: "The resource itself: a configuration fragment for cli_config, a file tree for skill, a service definition for mcp_server."
+        probeResult:
+          type: object
+          description: "mcp_server only: the outcome of probing the definition at publish."
+          properties:
+            ok: { type: boolean }
+            detail: { type: string }
+            toolCount: { type: integer }
+            probedAt: { type: string, format: date-time }
+          required: [ok]
+      required: [type, id, version, current, publishedAt]

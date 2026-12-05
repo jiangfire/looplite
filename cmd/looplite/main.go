@@ -5,6 +5,9 @@
 // work-order state machine. Agents claim work orders, report progress and
 // hand back their outputs. The platform itself never runs a CLI and never
 // installs one.
+//
+// The binary is also the CLI exit of the platform (规格五): `looplite login`,
+// `looplite tasks ...` and `looplite resources ...` talk to a running server.
 package main
 
 import (
@@ -67,6 +70,12 @@ func applyBaselineScripts(dsn string) {
 }
 
 func main() {
+	// The client subcommands of 规格五 dispatch before any server flag is
+	// read: `looplite login|tasks|resources ...` talks to a running platform,
+	// everything else starts one.
+	if len(os.Args) > 1 && cliCommand(os.Args[1]) {
+		os.Exit(runCLI(os.Args[1:]))
+	}
 	addr := flag.String("addr", "", "HTTP listen address; overrides LOOPLITE_HTTP_PORT")
 	dsn := flag.String("db", "", "datastore DSN: a MySQL DSN opens MySQL, anything else is a SQLite file")
 	tlsCert := flag.String("tls-cert", "", "optional TLS certificate path")

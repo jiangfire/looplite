@@ -120,6 +120,49 @@ func (r *WorkOrdersRepo) writeCollections(tx *gorm.DB, v domain.WorkOrder) error
 	return nil
 }
 
+// PutWorkOrderGuarded rewrites a work order only when the stored row still
+// carries expectedVersion; the version it writes is expectedVersion+1. It is
+// the compare-and-swap for the writes that are not state moves: edits of the
+// requirement side, appended outputs.
+func (r *WorkOrdersRepo) PutWorkOrderGuarded(v domain.WorkOrder, expectedVersion int64) (domain.WorkOrder, error) {
+	id := strings.TrimSpace(v.ID)
+	if id == "" {
+		return domain.WorkOrder{}, errors.New("work order id is required")
+	}
+	now := time.Now().UTC()
+	v.UpdatedAt = now
+	v.Version = expectedVersion + 1
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&workOrderRow{}).
+			Where("id = ? AND version = ?", id, expectedVersion).
+			Updates(map[string]any{
+				"project_id": v.ProjectID, "number": v.Number, "title": v.Title,
+				"requirement": v.Requirement, "issue_id": v.IssueID,
+				"parent_issue_id": v.ParentIssueID, "source_work_order_id": v.SourceWorkOrderID,
+				"related_work_order_ids": jsonBytes(v.RelatedWorkOrderIDs),
+				"flow_template_id":       v.FlowTemplateID, "flow_template_version": v.FlowTemplateVersion,
+				"flow_node_id": v.FlowNodeID, "status": v.Status,
+				"claimed_by": v.ClaimedBy, "claimed_at": timePtr(v.ClaimedAt),
+				"version": v.Version, "updated_at": timePtr(now),
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWorkOrderConflict
+		}
+		return r.writeCollections(tx, v)
+	})
+	if err != nil {
+		return domain.WorkOrder{}, err
+	}
+	order, found := r.WorkOrder(id)
+	if !found {
+		return domain.WorkOrder{}, ErrWorkOrderConflict
+	}
+	return order, nil
+}
+
 // preserveCreatedAt keeps the moment a work order was created, even when the
 // writer does not know it.
 func (r *WorkOrdersRepo) preserveCreatedAt(tx *gorm.DB, id string, fallback time.Time) *time.Time {
@@ -148,9 +191,46 @@ func (r *WorkOrdersRepo) WorkOrder(id string) (domain.WorkOrder, bool) {
 // WorkOrders returns the work orders of a project, ordered by their number.
 // An empty project id returns the work orders of every project.
 func (r *WorkOrdersRepo) WorkOrders(projectID string) []domain.WorkOrder {
+	return r.WorkOrdersFiltered(WorkOrderFilter{ProjectID: projectID})
+}
+
+// WorkOrderFilter narrows a work order listing. The empty value lists
+// everything.
+type WorkOrderFilter struct {
+	ProjectID      string
+	Status         string
+	FlowTemplateID string
+	ClaimedBy      string
+	// IDs restricts the listing to the given work orders, e.g. the ones that
+	// mention a caller.
+	IDs   []string
+	Limit int
+}
+
+// WorkOrdersFiltered returns the work orders matching the filter, ordered by
+// their number.
+func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.WorkOrder {
 	query := r.DB.Order("number ASC")
-	if projectID = strings.TrimSpace(projectID); projectID != "" {
+	if projectID := strings.TrimSpace(filter.ProjectID); projectID != "" {
 		query = query.Where("project_id = ?", projectID)
+	}
+	if status := strings.TrimSpace(filter.Status); status != "" {
+		query = query.Where("status = ?", status)
+	}
+	if templateID := strings.TrimSpace(filter.FlowTemplateID); templateID != "" {
+		query = query.Where("flow_template_id = ?", templateID)
+	}
+	if claimedBy := strings.TrimSpace(filter.ClaimedBy); claimedBy != "" {
+		query = query.Where("claimed_by = ?", claimedBy)
+	}
+	if filter.IDs != nil {
+		if len(filter.IDs) == 0 {
+			return []domain.WorkOrder{}
+		}
+		query = query.Where("id IN ?", filter.IDs)
+	}
+	if filter.Limit > 0 {
+		query = query.Limit(filter.Limit)
 	}
 	var rows []workOrderRow
 	if err := query.Find(&rows).Error; err != nil {
@@ -165,11 +245,41 @@ func (r *WorkOrdersRepo) WorkOrders(projectID string) []domain.WorkOrder {
 	return out
 }
 
+// NextWorkOrderNumber returns the number the next work order of a project
+// gets: one past the highest number the project has.
+func (r *WorkOrdersRepo) NextWorkOrderNumber(projectID string) int {
+	var highest int
+	if err := r.DB.Model(&workOrderRow{}).
+		Where("project_id = ?", strings.TrimSpace(projectID)).
+		Select("COALESCE(MAX(number), 0)").Scan(&highest).Error; err != nil {
+		return 1
+	}
+	return highest + 1
+}
+
 // ClaimWorkOrder claims an open work order for one agent. The swap on the
 // version is what keeps the claim single: only the agent that presents the
 // current version wins, everybody else is told that the order changed. The
 // claim lands on the timeline in the same transaction.
 func (r *WorkOrdersRepo) ClaimWorkOrder(id, claimant string, expectedVersion int64) (domain.WorkOrder, error) {
+	return r.claim(id, claimant, expectedVersion, nil)
+}
+
+// ClaimWorkOrderWithSnapshot claims an open work order and, in the same
+// transaction, binds the resource versions and the node snapshot the claim
+// locked (D23/D26): from here on the order carries its own baseline.
+func (r *WorkOrdersRepo) ClaimWorkOrderWithSnapshot(id, claimant string, expectedVersion int64,
+	resources []domain.WorkOrderResource, snapshot *domain.NodeSnapshot) (domain.WorkOrder, error) {
+	return r.claim(id, claimant, expectedVersion, &claimBindings{resources: resources, snapshot: snapshot})
+}
+
+// claimBindings are the versions a claim locks into the order.
+type claimBindings struct {
+	resources []domain.WorkOrderResource
+	snapshot  *domain.NodeSnapshot
+}
+
+func (r *WorkOrdersRepo) claim(id, claimant string, expectedVersion int64, bindings *claimBindings) (domain.WorkOrder, error) {
 	id = strings.TrimSpace(id)
 	claimant = strings.TrimSpace(claimant)
 	if id == "" || claimant == "" {
@@ -193,7 +303,104 @@ func (r *WorkOrdersRepo) ClaimWorkOrder(id, claimant string, expectedVersion int
 		if err := tx.Select("flow_node_id").Where("id = ?", id).Take(&row).Error; err != nil {
 			return err
 		}
+		if bindings != nil {
+			if err := writeClaimBindings(tx, id, bindings); err != nil {
+				return err
+			}
+		}
 		return appendWorkOrderEvent(tx, id, workflow.ActionClaim, claimant, row.FlowNodeID, "")
+	})
+	if err != nil {
+		return domain.WorkOrder{}, err
+	}
+	order, found := r.WorkOrder(id)
+	if !found {
+		return domain.WorkOrder{}, ErrWorkOrderConflict
+	}
+	return order, nil
+}
+
+// writeClaimBindings replaces the resource bindings and the node snapshot of
+// an order inside the claim transaction.
+func writeClaimBindings(tx *gorm.DB, workOrderID string, bindings *claimBindings) error {
+	if err := tx.Where("work_order_id = ?", workOrderID).Delete(&workOrderResourceRow{}).Error; err != nil {
+		return err
+	}
+	for _, item := range bindings.resources {
+		row := workOrderResourceRow{
+			WorkOrderID: workOrderID, Type: item.Type, ResourceID: item.ID, Version: item.Version,
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+	}
+	if err := tx.Where("work_order_id = ?", workOrderID).Delete(&workOrderNodeSnapshotRow{}).Error; err != nil {
+		return err
+	}
+	if bindings.snapshot != nil {
+		row := workOrderNodeSnapshotRow{
+			WorkOrderID: workOrderID, NodeID: bindings.snapshot.NodeID, Name: bindings.snapshot.Name,
+			Type: bindings.snapshot.Type, RolePrompt: bindings.snapshot.RolePrompt,
+			NodePrompt: bindings.snapshot.NodePrompt, TaskPrompt: bindings.snapshot.TaskPrompt,
+			Acceptance:        string(jsonBytes(bindings.snapshot.Acceptance)),
+			Gates:             string(jsonBytes(bindings.snapshot.Gates)),
+			RequiredResources: string(jsonBytes(bindings.snapshot.RequiredResources)),
+			RemainingGates:    string(jsonBytes(bindings.snapshot.RemainingGates)),
+			Created:           timePtr(time.Now().UTC()),
+		}
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ReviewWorkOrder is the manual gate (D22): approve closes the order, reject
+// sends it back to the work. The conclusion is stored with the order and the
+// move lands on the timeline, in one transaction.
+func (r *WorkOrdersRepo) ReviewWorkOrder(id string, expectedVersion int64, decision, reviewer, note string) (domain.WorkOrder, error) {
+	id = strings.TrimSpace(id)
+	reviewer = strings.TrimSpace(reviewer)
+	if id == "" || reviewer == "" {
+		return domain.WorkOrder{}, errors.New("review needs a work order and a reviewer")
+	}
+	var action string
+	switch decision {
+	case "approved":
+		action = workflow.ActionApprove
+	case "rejected":
+		action = workflow.ActionReject
+	default:
+		return domain.WorkOrder{}, fmt.Errorf("%w: unknown review decision %q", workflow.ErrIllegalMove, decision)
+	}
+	current, found := r.WorkOrder(id)
+	if !found {
+		return domain.WorkOrder{}, fmt.Errorf("%w: work order %q does not exist", workflow.ErrIllegalMove, id)
+	}
+	next, err := workflow.NextStatus(current.Status, action)
+	if err != nil {
+		return domain.WorkOrder{}, err
+	}
+	now := time.Now().UTC()
+	err = r.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&workOrderRow{}).
+			Where("id = ? AND version = ?", id, expectedVersion).
+			Updates(map[string]any{
+				"status": next, "version": expectedVersion + 1, "updated_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWorkOrderConflict
+		}
+		if err := upsert(tx, "work_order_reviews", map[string]any{
+			"work_order_id": id, "decision": decision, "reviewer": reviewer,
+			"note": note, "reviewed_at": timePtr(now),
+		}); err != nil {
+			return err
+		}
+		return appendWorkOrderEvent(tx, id, action, reviewer, current.FlowNodeID, note)
 	})
 	if err != nil {
 		return domain.WorkOrder{}, err

@@ -95,11 +95,12 @@ func TestStreamableHTTPInitializeListAndCall(t *testing.T) {
 	}
 }
 
-// The catalog is empty during A0. The server still has to speak MCP and
-// answer with an empty tool list rather than an error.
-func TestEmptyCatalogStillSpeaksMCP(t *testing.T) {
+// The tool catalog the MCP exit publishes must be exactly the operation
+// catalog both exits share: non-empty, and tools/list answers the registered
+// operations one by one.
+func TestToolCatalogMatchesThePublishedOperations(t *testing.T) {
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("the empty catalog invoked %s %s", r.Method, r.URL.String())
+		t.Fatalf("a catalog listing invoked %s %s", r.Method, r.URL.String())
 	})
 	handler := New(LocalInvoker{Handler: api}).HTTPHandler()
 
@@ -120,11 +121,32 @@ func TestEmptyCatalogStillSpeaksMCP(t *testing.T) {
 	if !ok {
 		t.Fatalf("tools/list did not return a list: %#v", list.Result)
 	}
-	if len(tools) != 0 {
-		t.Fatalf("tools/list returned %d tools, want none", len(tools))
+	published := application.PublicOperations()
+	if len(tools) == 0 {
+		t.Fatal("tools/list is empty: the platform publishes no tools")
+	}
+	if len(tools) != len(published) {
+		t.Fatalf("tools/list returned %d tools, the catalog has %d operations", len(tools), len(published))
+	}
+	listed := map[string]bool{}
+	for _, tool := range tools {
+		entry, ok := tool.(map[string]any)
+		if !ok {
+			t.Fatalf("a tool entry is not an object: %#v", tool)
+		}
+		name, _ := entry["name"].(string)
+		listed[name] = true
+		if _, hasSchema := entry["inputSchema"]; !hasSchema {
+			t.Fatalf("tool %q has no input schema", name)
+		}
+	}
+	for _, op := range published {
+		if !listed[op.Name] {
+			t.Fatalf("operation %q is registered but tools/list does not return it", op.Name)
+		}
 	}
 
-	call := postRPC(t, handler, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"projects_list","arguments":{}}}`)
+	call := postRPC(t, handler, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}`)
 	if call.Error == nil {
 		t.Fatalf("a call to an unpublished tool succeeded: %#v", call.Result)
 	}
@@ -179,36 +201,21 @@ func TestToolCallReturnsStructuredAPIError(t *testing.T) {
 	}
 }
 
-func TestResourceReadsArtifactAndLogs(t *testing.T) {
-	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/runs/run-1/artifacts/art-1":
-			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-			io.WriteString(w, "# report")
-		case "/api/runs/run-1/logs.txt":
-			w.Header().Set("Content-Type", "text/plain")
-			io.WriteString(w, "worker log")
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	server := testServer(LocalInvoker{Handler: api},
-		application.Operation{Name: "runs_logs_download", Method: "GET", Path: "/api/runs/{id}/logs.txt"},
-		application.Operation{Name: "runs_artifact_get", Method: "GET", Path: "/api/runs/{id}/artifacts/{artifactId}"},
-	)
-	for uri, want := range map[string]string{
-		"looplite://runs/run-1/artifacts/art-1": "# report",
-		"looplite://runs/run-1/logs":            "worker log",
-	} {
-		raw, _ := json.Marshal(map[string]string{"uri": uri})
-		result, err := server.readResource(context.Background(), raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		encoded, _ := json.Marshal(result)
-		if !bytes.Contains(encoded, []byte(want)) {
-			t.Fatalf("%s result = %s", uri, encoded)
-		}
+func TestResourceReadsAreUnsupportedWithoutRoutes(t *testing.T) {
+	// No domain registers MCP resource routes yet: every read is refused and
+	// the template list is empty, instead of reaching the API with an empty
+	// path.
+	server := testServer(LocalInvoker{Handler: http.NotFoundHandler()})
+	if len(resourceTemplates()) != 0 {
+		t.Fatalf("resource templates = %+v", resourceTemplates())
+	}
+	raw, _ := json.Marshal(map[string]string{"uri": "looplite://runs/run-1/logs"})
+	if _, err := server.readResource(context.Background(), raw); err == nil {
+		t.Fatal("a read with no registered route was served")
+	}
+	raw, _ = json.Marshal(map[string]string{"uri": "https://example.test/x"})
+	if _, err := server.readResource(context.Background(), raw); err == nil {
+		t.Fatal("a foreign scheme was served")
 	}
 }
 

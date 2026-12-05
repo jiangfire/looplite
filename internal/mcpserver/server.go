@@ -484,38 +484,10 @@ type resourceRoute struct {
 	parameters func(segments []string, input *ToolInput) bool
 }
 
-// resourceRoutes are the resource routes the platform knows about.
-var resourceRoutes = []resourceRoute{
-	{
-		template:  "looplite://runs/{id}/artifacts/{artifactId}",
-		name:      "Run artifact",
-		summary:   "An artifact captured from a run",
-		mimeType:  "text/markdown",
-		operation: "runs_artifact_get",
-		parameters: func(segments []string, input *ToolInput) bool {
-			if len(segments) != 3 || segments[1] != "artifacts" {
-				return false
-			}
-			input.Path["id"] = segments[0]
-			input.Path["artifactId"] = segments[2]
-			return true
-		},
-	},
-	{
-		template:  "looplite://runs/{id}/logs",
-		name:      "Run worker logs",
-		summary:   "The complete worker log of a run",
-		mimeType:  "text/plain",
-		operation: "runs_logs_download",
-		parameters: func(segments []string, input *ToolInput) bool {
-			if len(segments) != 2 || segments[1] != "logs" {
-				return false
-			}
-			input.Path["id"] = segments[0]
-			return true
-		},
-	},
-}
+// resourceRoutes are the resource routes the platform knows about. None yet:
+// the run artifact routes went away with the run domain, and a domain that
+// wants MCP resources registers its routes here.
+var resourceRoutes = []resourceRoute{}
 
 // resourceTemplates lists the resource templates the platform serves.
 func resourceTemplates() []map[string]any {
@@ -544,7 +516,7 @@ func (s *Server) readResource(ctx context.Context, raw json.RawMessage) (map[str
 		return nil, err
 	}
 	parsed, err := url.Parse(params.URI)
-	if err != nil || parsed.Scheme != "looplite" || parsed.Host != "runs" {
+	if err != nil || parsed.Scheme != "looplite" {
 		return nil, errors.New("unsupported resource URI")
 	}
 	segments := strings.Split(strings.Trim(parsed.Path, "/"), "/")

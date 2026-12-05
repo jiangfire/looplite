@@ -112,7 +112,7 @@ func TestStdioReportsTheFailuresOfEveryCallKind(t *testing.T) {
 			t.Fatalf("output missing %q: %s", want, out.String())
 		}
 	}
-	if len(resourceTemplates()) != 2 || toolError("x", 400)["isError"] != true {
+	if len(resourceTemplates()) != 0 || toolError("x", 400)["isError"] != true {
 		t.Fatal("resource/tool helpers")
 	}
 	if toolContent(InvokeResult{Status: http.StatusNoContent})["isError"] != false {
@@ -120,49 +120,15 @@ func TestStdioReportsTheFailuresOfEveryCallKind(t *testing.T) {
 	}
 }
 
-func TestResourceReadCoversTheSupportedAndRejectedURIs(t *testing.T) {
-	server := testServer(LocalInvoker{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "bad") {
-			http.Error(w, "no", http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-		_, _ = w.Write([]byte("content"))
-	})},
-		application.Operation{Name: "runs_logs_download", Method: "GET", Path: "/api/runs/{id}/logs.txt"},
-		application.Operation{Name: "runs_artifact_get", Method: "GET", Path: "/api/runs/{id}/artifacts/{artifactId}"},
-	)
-	for _, uri := range []string{
-		"looplite://runs/run-1/logs",
-		"looplite://runs/run-1/artifacts/art-1",
-	} {
-		raw := []byte(`{"uri":"` + uri + `"}`)
-		result, err := server.readResource(context.Background(), raw)
-		if err != nil || result["contents"] == nil {
-			t.Fatalf("%s = %#v, %v", uri, result, err)
-		}
-	}
-	for _, raw := range [][]byte{
-		[]byte(`{`),
-		[]byte(`{"uri":"looplite://runs/run-1/unknown"}`),
-		[]byte(`{"uri":"looplite://runs/bad/logs"}`),
-	} {
-		if _, err := server.readResource(context.Background(), raw); err == nil {
-			t.Fatalf("resource accepted: %s", raw)
-		}
-	}
-}
-
 func TestResourceReadOfAnUnpublishedOperationIsRefused(t *testing.T) {
-	// The catalog is empty during A0, so the operation behind the resource
-	// does not exist. The read has to fail with a clear error instead of
-	// reaching the API with an empty path.
+	// No domain registers MCP resource routes, so every read has to fail with
+	// a clear error instead of reaching the API with an empty path.
 	server := New(LocalInvoker{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("an unpublished resource reached the API: %s %s", r.Method, r.URL.String())
+		t.Fatalf("an unrouted resource reached the API: %s %s", r.Method, r.URL.String())
 	})})
 	raw := []byte(`{"uri":"looplite://runs/run-1/logs"}`)
 	if _, err := server.readResource(context.Background(), raw); err == nil {
-		t.Fatal("an unpublished resource was served")
+		t.Fatal("an unrouted resource was served")
 	}
 }
 

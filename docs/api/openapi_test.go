@@ -7,11 +7,28 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// serviceEndpoints are the service-level endpoints the skeleton serves. The
-// domain endpoints are added to the contract when their handlers exist.
+// serviceEndpoints are the endpoints the contract documents: the service
+// level probes plus the work order, resource and token routes of the domain
+// rebuild.
 var serviceEndpoints = []string{
 	"GET /api/health",
 	"GET /api/openapi.yaml",
+	"GET /api/work-orders",
+	"POST /api/work-orders",
+	"GET /api/work-orders/{id}",
+	"PATCH /api/work-orders/{id}",
+	"POST /api/work-orders/{id}/claim",
+	"POST /api/work-orders/{id}/submit",
+	"POST /api/work-orders/{id}/review",
+	"POST /api/work-orders/{id}/comments",
+	"POST /api/work-orders/{id}/outputs",
+	"POST /api/work-orders/{id}/watchers",
+	"GET /api/resources",
+	"POST /api/resources",
+	"GET /api/resources/{type}/{id}",
+	"POST /api/auth/tokens",
+	"GET /api/auth/tokens",
+	"DELETE /api/auth/tokens/{id}",
 }
 
 func TestContractParsesAndDescribesTheServiceEndpoints(t *testing.T) {

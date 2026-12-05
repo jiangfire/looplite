@@ -26,20 +26,27 @@ import (
 // Server holds the dependencies the routes share and owns the service-level
 // endpoints. Domain handlers are injected here as pointers when they exist.
 type Server struct {
-	repo    *repo.Store
-	preview *preview.Service
-	auth    *authHandlers
-	started time.Time
+	repo       *repo.Store
+	preview    *preview.Service
+	auth       *authHandlers
+	workOrders *workOrdersHandlers
+	resources  *resourcesHandlers
+	tokens     *tokenHandlers
+	started    time.Time
 }
 
 // New builds the router for a store and the preview service.
 func New(store *repo.Store, previews *preview.Service) *gin.Engine {
 	s := &Server{repo: store, preview: previews, started: time.Now().UTC()}
 	s.auth = newAuthHandlers(store, authsession.NewClientFromEnv())
+	s.workOrders = newWorkOrdersHandlers(store)
+	s.resources = newResourcesHandlers(store)
+	s.tokens = newTokenHandlers(store)
 	return s.router()
 }
 
-// router wires the service-level endpoints and the static shell.
+// router wires the service-level endpoints, the domain routes and the static
+// shell.
 func (s *Server) router() *gin.Engine {
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -49,6 +56,31 @@ func (s *Server) router() *gin.Engine {
 	api.GET("/openapi.yaml", s.openAPI)
 	api.POST("/auth/password", s.auth.password)
 	api.GET("/auth/session", s.auth.currentUser)
+
+	// The domain routes ask for an identity: a browser session is a human, a
+	// bearer token is the agent side. The manual gate and the requirement
+	// edits answer to humans only (D22).
+	orders := api.Group("/work-orders", s.requireCaller)
+	orders.GET("", s.workOrders.list)
+	orders.POST("", s.workOrders.create)
+	orders.GET("/:id", s.workOrders.get)
+	orders.PATCH("/:id", s.workOrders.patch)
+	orders.POST("/:id/claim", s.workOrders.claim)
+	orders.POST("/:id/comments", s.workOrders.comments)
+	orders.POST("/:id/outputs", s.workOrders.outputs)
+	orders.POST("/:id/submit", s.workOrders.submit)
+	orders.POST("/:id/watchers", s.workOrders.watchers)
+	api.POST("/work-orders/:id/review", s.requireHuman, s.workOrders.review)
+
+	resources := api.Group("/resources", s.requireCaller)
+	resources.GET("", s.resources.list)
+	resources.GET("/:type/:id", s.resources.get)
+	api.POST("/resources", s.requireHuman, s.resources.publish)
+
+	tokens := api.Group("/auth/tokens", s.requireHuman)
+	tokens.POST("", s.tokens.mint)
+	tokens.GET("", s.tokens.list)
+	tokens.DELETE("/:id", s.tokens.revoke)
 
 	// The shell is a single-page app: an unknown path falls back to its
 	// index. The API answers with JSON instead of the shell.

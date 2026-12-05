@@ -165,6 +165,33 @@ func (r *WorkOrdersRepo) AcceptanceResults(workOrderID string) []domain.Acceptan
 	return out
 }
 
+// WorkOrderIDsMentioning returns the ids of the work orders whose discussion
+// thread mentions the given account. The pull-based notification (D24) marks
+// an order as mentioning me from this.
+func (r *WorkOrdersRepo) WorkOrderIDsMentioning(account string) []string {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return []string{}
+	}
+	// The mentions column is a JSON array of account names. SQLite walks it
+	// with json_each; MySQL with JSON_TABLE.
+	var query string
+	if r.isMySQL() {
+		query = `SELECT DISTINCT work_order_id FROM work_order_comments
+			WHERE EXISTS (SELECT 1 FROM JSON_TABLE(mentions, '$[*]' COLUMNS (account TEXT PATH '$')) AS m
+				WHERE m.account = ?)`
+	} else {
+		query = `SELECT DISTINCT work_order_id FROM work_order_comments
+			WHERE EXISTS (SELECT 1 FROM json_each(work_order_comments.mentions)
+				WHERE json_each.value = ?)`
+	}
+	var ids []string
+	if err := r.DB.Raw(query, account).Scan(&ids).Error; err != nil {
+		return []string{}
+	}
+	return ids
+}
+
 // WatchWorkOrder makes a watcher follow a work order. Following twice is a
 // no-op, not an error.
 func (r *WorkOrdersRepo) WatchWorkOrder(workOrderID, watcher string) error {
