@@ -10,51 +10,71 @@
 与行模型里的 `size` 任一侧低于下界,测试即红。改下界就是改这张表,改完跑一次
 `go test ./migrations/` 就知道两边还站不站得住。
 
+平台自己铸的 id 行另有两栏:**公式**(铸 id 的格式串)与**实测**(今天的长度)。
+这两栏不是注释,是门的一部分:测试照着公式打印一遍,今天多长、最长能多长,
+与表里写的对不上,测试即红;公式在代码里找不到了,也是红——表里的公式没有出
+处,这一行就什么也没证明。铸 id 的行填这两栏,其余列填 `—`。
+
 ## 长度下界
 
-| 列 | 下界 | 实际值形态与依据 |
-|---|---|---|
-| `id` | 64 | 调用方给的 id:验收条件、产出、评审、节点快照、资源绑定、计划规则、工单预览。契约未限长,平台也不裁剪,窄于 64 就是截断 |
-| `work_orders.id` | 32 | `NewWorkOrderID()` = `wo-%013d-%04d`,恒 21 字符 |
-| `api_tokens.id` | 32 | `tok-` 加 16 位十六进制,恒 20 字符 |
-| `work_order_comments.id` | 32 | `newCollabID("comment")` = `comment-%013d-%06d`,恒 29 字符 |
-| `work_order_events.id` | 32 | `newCollabID("event")` = `event-%013d-%06d`,恒 27 字符 |
-| `workflow_template_proposals.id` | 32 | `newCollabID("proposal")` = `proposal-%013d-%06d`,恒 30 字符 |
-| `preview_sessions.id` | 40 | `ps-` 加 16 字节随机数的十六进制,恒 35 字符 |
-| `login_name` | 128 | 工号或账号,被唯一索引;与中文名同一个口径 |
-| `chinese_name` | 128 | 中文名,与账号共用唯一索引的口径 |
-| `author` | 128 | 登录名(`Author: who.LoginName`) |
-| `claimed_by` | 128 | 登录名,或请求里给的 claimant |
-| `actor` | 128 | 登录名或 agent 名,与登录名同宽 |
-| `reviewer` | 128 | 登录名 |
-| `proposed_by` | 128 | 登录名 |
-| `decided_by` | 128 | 登录名 |
-| `published_by` | 128 | 登录名 |
-| `watcher` | 128 | 登录名 |
-| `disabled_by` | 128 | 登录名 |
-| `status` | 32 | 短枚举:open、claimed、in_progress、in_review、done 一类 |
-| `type` | 32 | 短枚举:资源类型、事件类型一类 |
-| `kind` | 32 | 短枚举:产出的形态(doc、code 一类) |
-| `judge` | 32 | `agent` 或 `human` |
-| `verdict` | 32 | `pass` 或 `fail` |
-| `author_kind` | 32 | `agent` 或 `human` |
-| `decision` | 32 | `approve` 或 `reject` |
-| `platform_role` | 32 | 短枚举:平台角色 |
-| `node_id` | 32 | 节点标识,形如 `pd-clarify` |
-| `flow_node_id` | 32 | 节点标识,与 `node_id` 同形 |
-| `flow_template_id` | 128 | 模板标识,形如 `generic-frontend-delivery`,被索引 |
-| `template_id` | 128 | 模板标识,与 `flow_template_id` 同形,被主键与索引引用 |
-| `resource_id` | 128 | 资源标识,被主键与索引引用 |
-| `project_id` | 128 | 项目标识,被索引 |
-| `title` | 255 | 标题,人写的整句 |
-| `token_hash` | 64 | sha256 的十六进制,长度由算法定死,不能短 |
-| `upload_token_hash` | 64 | sha256 的十六进制,与 `token_hash` 同形 |
+| 列 | 下界 | 实测 | 公式 | 依据 |
+|---|---|---|---|---|
+| `id` | 64 | — | — | 调用方给的 id:验收条件、产出、评审、节点快照、资源绑定、计划规则、工单预览。契约未限长,平台也不裁剪,窄于 64 就是截断 |
+| `work_orders.id` | 28 | 27 | `wo-%013d-%04d` | 前缀 3 + 纳秒 19 + 分隔 1 + 序号 4 = 27。`%013d` 是最小宽度,不是定宽:纳秒今天是 19 位(`UnixNano` 是 int64,2262 年溢出成负数后带符号 20 位);序号取 `%10000`,封在 4 位里。最长 3+20+1+4 = 28 |
+| `api_tokens.id` | 20 | 20 | `tok-%016x` | `tok-` 加 sha256 前 8 字节的十六进制,恒 16 位十六进制,加前缀 20 字符。长度由算法定死,不会变长,下界就是 20 |
+| `work_order_comments.id` | 49 | 34 | `comment-%013d-%06d` | 前缀 8 + 纳秒 19 + 分隔 1 + 计数器 6 = 34。纳秒最长 20 位(2262 年后),计数器是每进程自增的 int64,`%06d` 只保证最少 6 位,int64 打印最长 20 位。最长 8+20+1+20 = 49 |
+| `work_order_events.id` | 47 | 32 | `event-%013d-%06d` | 前缀 6 + 纳秒 19 + 分隔 1 + 计数器 6 = 32。纳秒最长 20 位,计数器最长 20 位(同上)。最长 6+20+1+20 = 47 |
+| `workflow_template_proposals.id` | 50 | 35 | `proposal-%013d-%06d` | 前缀 9 + 纳秒 19 + 分隔 1 + 计数器 6 = 35。纳秒最长 20 位,计数器最长 20 位(同上)。最长 9+20+1+20 = 50 |
+| `preview_sessions.id` | 19 | 19 | `ps-%016x` | `ps-` 加 8 字节随机数的十六进制,恒 16 位十六进制,加前缀 19 字符。长度由算法定死,不会变长,下界就是 19 |
+| `login_name` | 128 | — | — | 工号或账号,被唯一索引;与中文名同一个口径 |
+| `chinese_name` | 128 | — | — | 中文名,与账号共用唯一索引的口径 |
+| `author` | 128 | — | — | 登录名(`Author: who.LoginName`) |
+| `claimed_by` | 128 | — | — | 登录名,或请求里给的 claimant |
+| `actor` | 128 | — | — | 登录名或 agent 名,与登录名同宽 |
+| `reviewer` | 128 | — | — | 登录名 |
+| `proposed_by` | 128 | — | — | 登录名 |
+| `decided_by` | 128 | — | — | 登录名 |
+| `published_by` | 128 | — | — | 登录名 |
+| `watcher` | 128 | — | — | 登录名 |
+| `disabled_by` | 128 | — | — | 登录名 |
+| `status` | 32 | — | — | 短枚举:open、claimed、in_progress、in_review、done 一类 |
+| `type` | 32 | — | — | 短枚举:资源类型、事件类型一类 |
+| `kind` | 32 | — | — | 短枚举:产出的形态(doc、code 一类) |
+| `judge` | 32 | — | — | `agent` 或 `human` |
+| `verdict` | 32 | — | — | `pass` 或 `fail` |
+| `author_kind` | 32 | — | — | `agent` 或 `human` |
+| `decision` | 32 | — | — | `approve` 或 `reject` |
+| `platform_role` | 32 | — | — | 短枚举:平台角色 |
+| `node_id` | 32 | — | — | 节点标识,形如 `pd-clarify` |
+| `flow_node_id` | 32 | — | — | 节点标识,与 `node_id` 同形 |
+| `flow_template_id` | 128 | — | — | 模板标识,形如 `generic-frontend-delivery`,被索引 |
+| `template_id` | 128 | — | — | 模板标识,与 `flow_template_id` 同形,被主键与索引引用 |
+| `resource_id` | 128 | — | — | 资源标识,被主键与索引引用 |
+| `project_id` | 128 | — | — | 项目标识,被索引 |
+| `title` | 255 | — | — | 标题,人写的整句 |
+| `token_hash` | 64 | — | — | sha256 的十六进制,长度由算法定死,不能短 |
+| `upload_token_hash` | 64 | — | — | sha256 的十六进制,与 `token_hash` 同形 |
 
-列名写成 `表.列` 时,只管那一列;只写列名时,管所有叫这个名字的列。
+列名写成 `表.列` 时,只管那一列;只写列名时,管所有叫这个名字的列。`id` 那一行
+因此管住所有叫 `id` 的列,平台自己铸的那六个 id 也在其中——它们的脚本与行模
+型都是 64 字符,比各自的下界宽。
 
 装登录名的列(`author`、`claimed_by`、`actor`、`reviewer`、`proposed_by`、
 `decided_by`、`published_by`、`watcher`、`disabled_by`)与 `login_name` 一样宽:
 同一个值在两个列里宽度不同,MySQL 上就是一个装得进另一个装不进。
+
+## id 的两段会长
+
+平台铸的 id 由两段组成:一段是纳秒时间戳,一段是序号或计数器。纳秒是 int64
+纳秒(`time.Now().UnixNano()`),今天是 19 位,2262 年溢出成负数后带符号 20 位
+——多一位,只多这一次。计数器不一样:`workOrderSeq` 取 `%10000`,封在 4 位里;
+`collabSeq` 是每进程自增的 int64,`%06d` 只保证最少 6 位,同一进程铸到第 100
+万条时这段就多一位,每满十倍多一位,int64 打印最长 20 位(带符号)。
+
+所以表里的「实测」是今天的长度,「下界」是这两段都长到头时的长度,门守的是
+后者。`work_orders.id` 的计数器封了顶,下界 28 就是实测加一;三个协同 id 的
+计数器没有封顶,下界 47/49/50 比实测多十几位。想让这三个下界回到实测加一,
+把 `collabSeq` 也封顶(`%1000000`)即可——那是代码的改动,不在本卡的范围内。
 
 ## 已知的一条方言差异
 

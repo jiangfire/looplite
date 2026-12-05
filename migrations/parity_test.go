@@ -17,6 +17,7 @@ package migrations
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"looplite/internal/repo"
 )
@@ -586,6 +588,206 @@ func TestTheColumnLengthsRespectTheirLowerBounds(t *testing.T) {
 	}
 }
 
+// The ids the platform mints are printed with a format string, and how long
+// they are follows from that string: "wo-%013d-%04d" prints 27 characters
+// today and 28 at the most.
+//
+// The lower bound table holds the format string and the length it prints
+// today, so the numbers in the table are not a reading of the code — they
+// are held against it. This test prints every one of those formats twice:
+// with the arguments the code passes today, and with the arguments that
+// print the longest id the format can ever print. A bound that is too
+// small, a measurement that is out of date, a formula that no longer matches
+// the code — each of them is red.
+func TestTheMintedIDsRespectTheirLowerBounds(t *testing.T) {
+	bounds := lengthBounds(t)
+	byColumn := map[string]lengthBound{}
+	for _, bound := range bounds {
+		byColumn[bound.column] = bound
+	}
+	ids := mintedIDRecipes()
+	printed := map[string]bool{}
+	for _, id := range ids {
+		printed[id.column] = true
+		bound, found := byColumn[id.column]
+		if !found {
+			t.Errorf("the lower bound table has no row for the column %q", id.column)
+			continue
+		}
+		if bound.format != id.format {
+			t.Errorf("the lower bound table gives the column %q the format %q, "+
+				"the id is minted with %q", id.column, bound.format, id.format)
+			continue
+		}
+		today := len(fmt.Sprintf(id.format, id.today...))
+		if bound.measured != today {
+			t.Errorf("the column %q holds %d characters today, the lower bound table says %d",
+				id.column, today, bound.measured)
+		}
+		if today > bound.width {
+			t.Errorf("the column %q holds %d characters today, the lower bound is %d",
+				id.column, today, bound.width)
+		}
+		widest := len(fmt.Sprintf(id.format, id.widest...))
+		if widest > bound.width {
+			t.Errorf("the column %q holds %d characters at the most, the lower bound is %d",
+				id.column, widest, bound.width)
+		}
+		if floor := effectiveFloor(bounds, id.column); widest > floor {
+			t.Errorf("the column %q holds %d characters at the most, but the columns that hold "+
+				"it may be as narrow as %d", id.column, widest, floor)
+		}
+		for _, proof := range id.proof {
+			if !strings.Contains(readSource(t, proof.file), proof.token) {
+				t.Errorf("the file %q does not write %q any more: the id of the column %q has "+
+					"changed shape, the lower bound table has to follow it",
+					proof.file, proof.token, id.column)
+			}
+		}
+	}
+	// Every row that names a format is printed above. A row that nobody
+	// prints is a row that nothing proves.
+	for _, bound := range bounds {
+		if bound.format == "" || printed[bound.column] {
+			continue
+		}
+		t.Errorf("the lower bound table gives the column %q the format %q, but no test prints it",
+			bound.column, bound.format)
+	}
+}
+
+// mintedID is one id the platform mints itself.
+type mintedID struct {
+	// column is the column of the lower bound table the id lands in.
+	column string
+	// format is the format string the id is printed with.
+	format string
+	// today are the arguments the code passes today.
+	today []any
+	// widest are the arguments that print the longest id the format can
+	// ever print.
+	widest []any
+	// proof is where the code writes the id down: the file and the way it
+	// is written there. Every one of them has to be there, or the id has
+	// changed shape and the table has to follow.
+	proof []codeProof
+}
+
+// codeProof is one place where the code writes an id down.
+type codeProof struct {
+	file  string
+	token string
+}
+
+// mintedIDRecipes are the ids the platform mints itself: the format the code
+// prints them with, the arguments it passes today, and the arguments that
+// print the longest id the format can ever print.
+//
+// The widest arguments are the ends of the types the code uses. A nanosecond
+// timestamp is an int64: 19 digits today, and 20 with the sign of a negative
+// number once the clock runs past the year 2262, when the nanosecond count
+// of an int64 overflows. The counter of the collaboration ids is an int64 as
+// well, and it has no cap: it prints 6 digits until the process has minted a
+// million of them, 7 until a hundred million, and at most 20 — the sign of a
+// negative number included — at the end of the range of an int64.
+func mintedIDRecipes() []mintedID {
+	now := time.Now().UTC().UnixNano()
+	counter := int64(1)
+	collabWidest := []any{int64(math.MinInt64), int64(math.MinInt64)}
+	return []mintedID{
+		{
+			column: "work_orders.id",
+			format: "wo-%013d-%04d",
+			today:  []any{now, counter},
+			widest: []any{int64(math.MinInt64), int64(9999)},
+			proof:  []codeProof{{file: "repo/workorders.go", token: `"wo-%013d-%04d"`}},
+		},
+		{
+			column: "api_tokens.id",
+			format: "tok-%016x",
+			today:  []any{uint64(0x0123456789abcdef)},
+			widest: []any{uint64(math.MaxUint64)},
+			proof: []codeProof{
+				{file: "httpapi/auth_tokens.go", token: `"tok-" + hex.EncodeToString(sum[:8])`},
+			},
+		},
+		{
+			column: "work_order_comments.id",
+			format: "comment-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/workorder_collab.go", token: `newCollabID("comment")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
+			column: "work_order_events.id",
+			format: "event-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/workorder_collab.go", token: `newCollabID("event")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
+			column: "workflow_template_proposals.id",
+			format: "proposal-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/flow_proposals.go", token: `newCollabID("proposal")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
+			column: "preview_sessions.id",
+			format: "ps-%016x",
+			today:  []any{uint64(0x0123456789abcdef)},
+			widest: []any{uint64(math.MaxUint64)},
+			proof: []codeProof{
+				{file: "repo/previews.go", token: `"ps-" + hex.EncodeToString(raw)`},
+				{file: "repo/previews.go", token: "make([]byte, 8)"},
+			},
+		},
+	}
+}
+
+// effectiveFloor is how wide the column that holds a minted id has to be:
+// every bound that speaks about that column counts, and the widest of them
+// is the floor. The bound of the column itself counts, and so does a bound
+// that names the column without a table — that one speaks about every column
+// of that name.
+func effectiveFloor(bounds []lengthBound, column string) int {
+	table, name := splitBoundName(column)
+	floor := 0
+	for _, bound := range bounds {
+		boundTable, boundName := splitBoundName(bound.column)
+		if boundName != name {
+			continue
+		}
+		if boundTable != "" && boundTable != table {
+			continue
+		}
+		if bound.width > floor {
+			floor = bound.width
+		}
+	}
+	return floor
+}
+
+// readSource reads a file of the platform. The code that mints the ids is
+// written down there, and the lower bound table has to agree with it.
+func readSource(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "internal", name))
+	if err != nil {
+		t.Fatalf("read %s: %v", name, err)
+	}
+	return string(raw)
+}
+
 // lengthBound is one row of the lower bound table: the column it speaks
 // about and how wide that column has to be.
 type lengthBound struct {
@@ -594,6 +796,12 @@ type lengthBound struct {
 	column string
 	// width is the lower bound, in characters.
 	width int
+	// measured is the length the value has today, in characters. It is zero
+	// for a value the platform does not mint itself.
+	measured int
+	// format is the format string the value is minted with. It is empty for
+	// a value the platform does not mint itself.
+	format string
 }
 
 // lengthBounds reads the lower bound table out of dialect-notes.md. The table
@@ -612,7 +820,7 @@ func lengthBounds(t *testing.T) []lengthBound {
 			continue
 		}
 		cells := strings.Split(strings.Trim(line, "|"), "|")
-		if len(cells) != 3 {
+		if len(cells) != 5 {
 			continue
 		}
 		name := strings.TrimSpace(cells[0])
@@ -626,7 +834,21 @@ func lengthBounds(t *testing.T) []lengthBound {
 			t.Fatalf("the lower bound of the column %q is %q, want a number",
 				column, strings.TrimSpace(cells[1]))
 		}
-		bounds = append(bounds, lengthBound{column: column, width: width})
+		bound := lengthBound{column: column, width: width}
+		measured := strings.TrimSpace(cells[2])
+		if measured != "—" {
+			value, err := strconv.Atoi(measured)
+			if err != nil {
+				t.Fatalf("the measured length of the column %q is %q, want a number or a dash",
+					column, measured)
+			}
+			bound.measured = value
+		}
+		formula := strings.TrimSpace(cells[3])
+		if formula != "—" {
+			bound.format = strings.Trim(formula, "`")
+		}
+		bounds = append(bounds, bound)
 	}
 	if len(bounds) < 10 {
 		t.Fatalf("the lower bound table holds %d rows, want at least 10: the table is not readable",
