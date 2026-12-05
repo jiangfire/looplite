@@ -19,6 +19,7 @@ import (
 func TestTheDraftPromptKeepsTheVariablePartAtTheTail(t *testing.T) {
 	template := `{"id":"x","name":"y"}`
 	user := proposalDraftUser(template, "把引导语改温和些")
+	t.Logf("the draft user message: %q", user)
 	if !strings.HasPrefix(user, "Current template:\n"+template) {
 		t.Errorf("the draft prompt does not start with the template: %.60q", user)
 	}
