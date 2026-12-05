@@ -25,10 +25,16 @@ import (
 	"looplite/internal/repo"
 )
 
-// columnSpec is a column of a table: its name and the class of its type.
+// columnSpec is a column of a table: its name, the class of its type and the
+// type as it is written down.
 type columnSpec struct {
-	name  string
+	name string
+	// class is the kind of storage the type means. The two dialects spell the
+	// same storage differently, so the comparison is by class.
 	class string
+	// declared is the type as the script writes it: "varchar(64)" on MySQL,
+	// "text" on SQLite.
+	declared string
 }
 
 // indexSpec is an index of a table: its name, the columns it covers and
@@ -93,7 +99,7 @@ var (
 	// tick is the optional backtick around an identifier.
 	tick = "`?"
 
-	createTablePattern = regexp.MustCompile(`(?is)^create\s+table\s+(?:if\s+not\s+exists\s+)?` + tick + `(\w+)` + tick + `\s*\((.*)\)\s*$`)
+	createTablePattern = regexp.MustCompile(`(?is)^create\s+table\s+(?:if\s+not\s+exists\s+)?` + tick + `(\w+)` + tick + `\s*\((.*)\)\s*(.*)$`)
 	createIndexPattern = regexp.MustCompile(`(?is)^create\s+(unique\s+)?index\s+(?:if\s+not\s+exists\s+)?` + tick + `(\w+)` + tick + `\s+on\s+(?:` + tick + `)` + `(\w+)` + tick + `\s*\((.*)\)\s*$`)
 	inlineKeyPattern   = regexp.MustCompile(`(?is)^(?:unique\s+)?key\s+` + tick + `(\w+)` + tick + `\s*\((.*)\)$`)
 	primaryKeyPattern  = regexp.MustCompile(`(?is)^primary\s+key\s*\((.*)\)$`)
@@ -169,9 +175,25 @@ func parseCreateTable(statement string) (tableSpec, error) {
 		if strings.Contains(strings.ToLower(declared), "primary key") {
 			table.primary = append(table.primary, column[1])
 		}
-		table.columns = append(table.columns, columnSpec{name: column[1], class: typeClass(declared)})
+		table.columns = append(table.columns, columnSpec{
+			name: column[1], class: typeClass(declared), declared: declaredType(declared),
+		})
 	}
 	return table, nil
+}
+
+// declaredType reads the type out of a column declaration: the type itself
+// and, if it has one, its length or precision.
+func declaredType(declaration string) string {
+	fields := strings.Fields(declaration)
+	if len(fields) == 0 {
+		return ""
+	}
+	declared := strings.ToLower(fields[0])
+	if len(fields) > 1 && strings.HasPrefix(fields[1], "(") {
+		declared += fields[1]
+	}
+	return declared
 }
 
 // parseCreateIndex reads one CREATE INDEX statement.
@@ -325,6 +347,140 @@ func compareSchemas(t *testing.T, label string, left, right schemaSpec) {
 	}
 }
 
+// The MySQL scripts have to obey the rules MySQL itself enforces, because
+// MySQL refuses the statement otherwise:
+//
+//   - a table declares its engine and its character set: a table does not
+//     inherit the character set of the connection;
+//   - a text column never takes part in a key: MySQL refuses a key without a
+//     key length on a text column (1170);
+//   - an index name is unique in the whole schema: MySQL refuses a second
+//     index of the same name (1061).
+//
+// The SQLite scripts have no such rules, so these checks run on the MySQL
+// scripts alone.
+func TestTheMySQLScriptsObeyTheRulesOfMySQL(t *testing.T) {
+	list, err := Scripts(DialectMySQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The clause every table of the MySQL scripts carries.
+	const tableOptions = "engine=innodb default charset=utf8mb4 collate=utf8mb4_unicode_ci"
+	indexNames := map[string]string{}
+	for _, script := range list {
+		for _, statement := range splitStatements(script.SQL) {
+			statement = strings.TrimSpace(statement)
+			if !strings.HasPrefix(strings.ToLower(statement), "create table") {
+				continue
+			}
+			table, err := parseCreateTable(statement)
+			if err != nil {
+				t.Fatalf("%03d_%s: %v", script.Version, script.Name, err)
+			}
+			if !strings.Contains(strings.ToLower(statement), tableOptions) {
+				t.Errorf("%03d_%s: the table %q declares neither the engine nor the character set",
+					script.Version, script.Name, table.name)
+			}
+			// A column that takes part in a key must be a bounded one.
+			keyed := map[string]bool{}
+			for _, column := range table.primary {
+				keyed[column] = true
+			}
+			for _, index := range table.indexes {
+				for _, column := range index.columns {
+					keyed[column] = true
+				}
+			}
+			for _, column := range table.columns {
+				if !keyed[column.name] {
+					continue
+				}
+				if isUnboundedType(column.declared) {
+					t.Errorf("%03d_%s: the column %q takes part in a key but is declared %q; "+
+						"MySQL refuses a text column in a key without a key length (1170)",
+						script.Version, script.Name, column.name, column.declared)
+				}
+			}
+			// An index name is unique in the whole schema.
+			for _, index := range table.indexes {
+				if other, taken := indexNames[index.name]; taken {
+					t.Errorf("%03d_%s: the index %q is used by two tables (%s and %s); "+
+						"MySQL refuses a duplicate index name (1061)",
+						script.Version, script.Name, index.name, other, table.name)
+				}
+				indexNames[index.name] = table.name
+			}
+		}
+	}
+}
+
+// isUnboundedType reports whether a type is one of the kinds MySQL refuses in
+// a key: a text or a blob column needs a key length, and the scripts give
+// none.
+func isUnboundedType(declared string) bool {
+	switch strings.ToLower(strings.TrimSpace(declared)) {
+	case "text", "tinytext", "mediumtext", "longtext",
+		"blob", "tinyblob", "mediumblob", "longblob", "json":
+		return true
+	}
+	return false
+}
+
+// keyedColumns names the columns of a table that take part in its primary key
+// or in one of its indexes.
+func keyedColumns(table tableSpec) map[string]bool {
+	keyed := map[string]bool{}
+	for _, column := range table.primary {
+		keyed[column] = true
+	}
+	for _, index := range table.indexes {
+		for _, column := range index.columns {
+			keyed[column] = true
+		}
+	}
+	return keyed
+}
+
+// compareKeyedTextColumns checks the rule that binds the two dialects
+// together: a column that is text on SQLite and takes part in a key must be a
+// bounded varchar on MySQL, because MySQL refuses a text column in a key
+// without a key length (1170). The length itself is the one the row model
+// declares — the comparison of two running MySQL databases checks that.
+func compareKeyedTextColumns(t *testing.T, label string, left, right schemaSpec) {
+	t.Helper()
+	for _, table := range left.tables {
+		other, found := right.table(table.name)
+		if !found {
+			continue
+		}
+		keyed := keyedColumns(table)
+		for _, column := range table.columns {
+			if !keyed[column.name] || column.class != "text" {
+				continue
+			}
+			mine := findColumn(other, column.name)
+			if mine == nil {
+				continue
+			}
+			if !strings.HasPrefix(mine.declared, "varchar(") {
+				t.Errorf("%s: the column %q of the table %q is text on SQLite and takes part in a key, "+
+					"but it is %q on MySQL; MySQL refuses a text column in a key (1170)",
+					label, column.name, table.name, mine.declared)
+			}
+		}
+	}
+}
+
+// findColumn reads one column of a table.
+func findColumn(table tableSpec, name string) *columnSpec {
+	for i := range table.columns {
+		if table.columns[i].name == name {
+			return &table.columns[i]
+		}
+	}
+	return nil
+}
+
 // The two dialects must declare the same schema.
 func TestTheTwoDialectsDeclareTheSameSchema(t *testing.T) {
 	sqliteScripts, err := Scripts(DialectSQLite)
@@ -346,6 +502,7 @@ func TestTheTwoDialectsDeclareTheSameSchema(t *testing.T) {
 		}
 	}
 	compareSchemas(t, "dialects", parseScripts(t, sqliteScripts), parseScripts(t, mysqlScripts))
+	compareKeyedTextColumns(t, "dialects", parseScripts(t, sqliteScripts), parseScripts(t, mysqlScripts))
 }
 
 // The scripts must describe the schema the service builds for itself: the
@@ -439,16 +596,73 @@ func TestTheSeedScriptsHoldTheSameRows(t *testing.T) {
 			t.Errorf("%03d_%s: the columns differ:\n  sqlite: %s\n  mysql:  %s",
 				script.version, script.name, sqliteRows.columns, mysqlRows.columns)
 		}
+		if sqliteRows.table != mysqlRows.table {
+			t.Errorf("%03d_%s: the table differs: %q on SQLite and %q on MySQL",
+				script.version, script.name, sqliteRows.table, mysqlRows.table)
+		}
 		if sqliteRows.rows != mysqlRows.rows {
 			t.Errorf("%03d_%s: the rows differ", script.version, script.name)
 		}
 	}
 }
 
-// seedRows holds the column list and the row tuples of a seed script.
+// The MySQL seed absorbs a repeated row with an empty update. The columns it
+// names have to be the columns of the primary key: an empty update of another
+// column would write to it, and a re-run of the seed would change the row it
+// meant to keep.
+func TestTheMySQLSeedsAbsorbTheDuplicateOnTheKey(t *testing.T) {
+	mysqlScripts, err := Scripts(DialectMySQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := parseScripts(t, mysqlScripts)
+	for _, script := range []struct {
+		version int
+		name    string
+	}{{4, "seed_flow_templates"}, {6, "seed_resources"}} {
+		rows, err := seedRows(t, DialectMySQL, script.version, script.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		table, found := schema.table(rows.table)
+		if !found {
+			t.Fatalf("%03d_%s: the table %q is not in the MySQL scripts",
+				script.version, script.name, rows.table)
+		}
+		named := duplicateTargets(rows.duplicate)
+		if strings.Join(named, ",") != strings.Join(table.primary, ",") {
+			t.Errorf("%03d_%s: the empty update names %v, the primary key is %v",
+				script.version, script.name, named, table.primary)
+		}
+	}
+}
+
+// duplicateTargets reads the columns of an ON DUPLICATE KEY UPDATE clause.
+func duplicateTargets(clause string) []string {
+	out := []string{}
+	for _, part := range strings.Split(clause, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, _, found := strings.Cut(part, "=")
+		if !found {
+			continue
+		}
+		out = append(out, strings.Trim(strings.TrimSpace(name), "`"))
+	}
+	return out
+}
+
+// seedRows holds the table, the column list and the row tuples of a seed
+// script.
 type seedRowsShape struct {
+	table   string
 	columns string
 	rows    string
+	// duplicate is the empty update the MySQL twin ends its statement
+	// with.
+	duplicate string
 }
 
 var seedHeadPattern = regexp.MustCompile(`(?is)^insert\s+(?:or\s+ignore\s+)?into\s+` + "`?" + `(\w+)` + "`?" + `\s*\((.*?)\)\s*values\s*`)
@@ -483,7 +697,9 @@ func seedRows(t *testing.T, dialect string, version int, name string) (seedRowsS
 		rows := strings.TrimSpace(statement[len(match[0]):])
 		// The MySQL twin ends the statement with the no-op assignment that
 		// keeps a re-run of the seed harmless.
+		duplicate := ""
 		if i := strings.Index(strings.ToUpper(rows), " ON DUPLICATE KEY UPDATE "); i >= 0 {
+			duplicate = strings.TrimSpace(rows[i+len(" ON DUPLICATE KEY UPDATE "):])
 			rows = strings.TrimSpace(rows[:i])
 		}
 		if dialect == DialectMySQL {
@@ -491,7 +707,9 @@ func seedRows(t *testing.T, dialect string, version int, name string) (seedRowsS
 			// backslash itself.
 			rows = strings.ReplaceAll(rows, `\\`, `\`)
 		}
-		return seedRowsShape{columns: match[2], rows: rows}, nil
+		return seedRowsShape{
+			table: match[1], columns: match[2], rows: rows, duplicate: duplicate,
+		}, nil
 	}
 	return seedRowsShape{}, fmt.Errorf("%03d_%s is missing in the %s scripts", version, name, dialect)
 }

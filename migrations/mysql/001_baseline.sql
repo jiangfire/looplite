@@ -13,6 +13,10 @@
 -- The indexes live inside the CREATE TABLE statements, because MySQL 8 has
 -- no CREATE INDEX IF NOT EXISTS — an index that is part of the table is
 -- created with the table and guarded by the same IF NOT EXISTS.
+--
+-- Every table declares its engine and its character set: a table does not
+-- inherit the character set of the connection, so a database created with
+-- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `users` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -28,7 +32,8 @@ CREATE TABLE IF NOT EXISTS `users` (
   `updated_at` datetime(3) NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_users_login` (`login_name`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `local_accounts` (
   `user_id` bigint NOT NULL,
@@ -36,7 +41,8 @@ CREATE TABLE IF NOT EXISTS `local_accounts` (
   `created_at` datetime(3) NULL,
   `updated_at` datetime(3) NULL,
   PRIMARY KEY (`user_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `api_tokens` (
   `id` varchar(64) NOT NULL,
@@ -52,7 +58,8 @@ CREATE TABLE IF NOT EXISTS `api_tokens` (
   PRIMARY KEY (`id`),
   KEY `idx_api_tokens_user` (`user_id`),
   UNIQUE KEY `uq_api_tokens_hash` (`token_hash`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_orders` (
   `id` varchar(64) NOT NULL,
@@ -79,7 +86,8 @@ CREATE TABLE IF NOT EXISTS `work_orders` (
   KEY `idx_work_orders_template` (`flow_template_id`),
   KEY `idx_work_orders_status` (`status`),
   KEY `idx_work_orders_claimed_by` (`claimed_by`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_acceptance` (
   `work_order_id` varchar(64) NOT NULL,
@@ -89,7 +97,8 @@ CREATE TABLE IF NOT EXISTS `work_order_acceptance` (
   `required` boolean,
   `position` bigint,
   PRIMARY KEY (`work_order_id`,`id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_resources` (
   `work_order_id` varchar(64) NOT NULL,
@@ -97,7 +106,8 @@ CREATE TABLE IF NOT EXISTS `work_order_resources` (
   `resource_id` varchar(64) NOT NULL,
   `version` bigint,
   PRIMARY KEY (`work_order_id`,`type`,`resource_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_outputs` (
   `work_order_id` varchar(64) NOT NULL,
@@ -106,7 +116,8 @@ CREATE TABLE IF NOT EXISTS `work_order_outputs` (
   `title` varchar(255),
   `url` varchar(1024),
   PRIMARY KEY (`work_order_id`,`position`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_reviews` (
   `work_order_id` varchar(64) NOT NULL,
@@ -115,7 +126,8 @@ CREATE TABLE IF NOT EXISTS `work_order_reviews` (
   `note` longtext,
   `reviewed_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_node_snapshots` (
   `work_order_id` varchar(64) NOT NULL,
@@ -131,7 +143,8 @@ CREATE TABLE IF NOT EXISTS `work_order_node_snapshots` (
   `remaining_gates` longtext,
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `schedule_rules` (
   `id` varchar(64) NOT NULL,
@@ -148,7 +161,8 @@ CREATE TABLE IF NOT EXISTS `schedule_rules` (
   `updated_at` datetime(3) NULL,
   PRIMARY KEY (`id`),
   KEY `idx_schedule_rules_due` (`next_run`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_previews` (
   `id` varchar(64) NOT NULL,
@@ -177,7 +191,8 @@ CREATE TABLE IF NOT EXISTS `work_order_previews` (
   UNIQUE KEY `uq_work_order_previews_order` (`work_order_id`),
   KEY `idx_work_order_previews_project` (`project_id`,`created_at`),
   KEY `idx_work_order_previews_status_expiry` (`status`,`expires_at`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `preview_sessions` (
   `id` varchar(64) NOT NULL,
@@ -191,7 +206,8 @@ CREATE TABLE IF NOT EXISTS `preview_sessions` (
   PRIMARY KEY (`id`),
   KEY `idx_preview_sessions_preview` (`preview_id`),
   UNIQUE KEY `uq_preview_sessions_hash` (`token_hash`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `preview_blobs` (
   `sha256` varchar(64) NOT NULL,
@@ -199,4 +215,5 @@ CREATE TABLE IF NOT EXISTS `preview_blobs` (
   `size` bigint,
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`sha256`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

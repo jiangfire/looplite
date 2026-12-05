@@ -8,6 +8,10 @@
 --
 -- Every statement is guarded, so the script may run against a database that
 -- already has the tables. It writes no rows.
+--
+-- Every table declares its engine and its character set: a table does not
+-- inherit the character set of the connection, so a database created with
+-- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `work_order_comments` (
   `id` varchar(64) NOT NULL,
@@ -19,7 +23,8 @@ CREATE TABLE IF NOT EXISTS `work_order_comments` (
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`id`),
   KEY `idx_work_order_comments_order` (`work_order_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_events` (
   `id` varchar(64) NOT NULL,
@@ -31,7 +36,8 @@ CREATE TABLE IF NOT EXISTS `work_order_events` (
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`id`),
   KEY `idx_work_order_events_order` (`work_order_id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_acceptance_results` (
   `work_order_id` varchar(64) NOT NULL,
@@ -41,11 +47,13 @@ CREATE TABLE IF NOT EXISTS `work_order_acceptance_results` (
   `note` longtext,
   `judged_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`,`acceptance_id`,`judge`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 CREATE TABLE IF NOT EXISTS `work_order_watchers` (
   `work_order_id` varchar(64) NOT NULL,
   `watcher` varchar(64) NOT NULL,
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`,`watcher`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

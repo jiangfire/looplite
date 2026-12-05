@@ -190,14 +190,27 @@ func TestTheBusinessChainOnARealDatabase(t *testing.T) {
 		t.Errorf("the manual gate concluded %q, want %q", review, "approved")
 	}
 
-	// The summary is what the two databases are compared by.
+	// The summary is what the two databases are compared by. The lines that
+	// start with a "#" say what this database is — its dialect, the
+	// precision of its time columns, the shape of its ids. They differ
+	// between the databases on purpose: they are the facts a reader needs to
+	// tell a difference of storage from a difference of meaning. The other
+	// lines are the state of the chain, and they have to be the same on
+	// every database.
 	summary := []string{
+		"# dialect=" + dialectOf(dsn),
+		"# created_at=" + timePrecisionOf(dsn),
+		"# work_order_id=wo-<13 digits>-<4 digits>",
 		"status=" + finalStatus,
 		"version=" + fmt.Sprintf("%d", version),
 		"events=" + strings.Join(eventTypes, ","),
 		"acceptanceResults=" + fmt.Sprintf("%d", len(results)),
 		"outputs=" + fmt.Sprintf("%d", len(outputs)),
 		"review=" + review,
+		// The order of a list is settled by the id, so two rows written in
+		// the same millisecond come back in the same order on every
+		// database.
+		"order=created_at,id",
 	}
 	text := strings.Join(summary, "\n") + "\n"
 	t.Logf("chain summary:\n%s", text)
@@ -206,6 +219,24 @@ func TestTheBusinessChainOnARealDatabase(t *testing.T) {
 			t.Fatalf("write the summary to %s: %v", path, err)
 		}
 	}
+}
+
+// dialectOf names the database the chain ran on.
+func dialectOf(dsn string) string {
+	if repo.IsMySQLDSN(dsn) {
+		return "mysql"
+	}
+	return "sqlite"
+}
+
+// timePrecisionOf declares the precision of the time columns of the database
+// the chain ran on. The two databases do not store a timestamp the same way,
+// and a reader of the summary has to know it.
+func timePrecisionOf(dsn string) string {
+	if repo.IsMySQLDSN(dsn) {
+		return "datetime(3) (millisecond)"
+	}
+	return "datetime (the driver writes the whole timestamp)"
 }
 
 // TestTheMySQLStoreRoundTripsTheHardCases runs the cases MySQL handles

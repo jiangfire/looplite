@@ -72,6 +72,9 @@ func TestTheMySQLSchemaOfTheServiceMatchesTheScripts(t *testing.T) {
 	scripts := liveSchemaOfMySQL(t, scriptDSN)
 	automigrated := liveSchemaOfMySQL(t, autoDSN)
 	compareSchemas(t, "scripts and service", scripts, automigrated)
+	// The types as they are written down: the length of a varchar column is
+	// the one the row model declares, and the two must not drift apart.
+	compareDeclaredTypes(t, "scripts and service", scripts, automigrated)
 }
 
 // createMySQLDatabase creates the database on the server and answers the DSN
@@ -145,6 +148,7 @@ func liveSchemaOfMySQL(t *testing.T, dsn string) schemaSpec {
 		for _, column := range columns {
 			table.columns = append(table.columns, columnSpec{
 				name: column.Name, class: mysqlTypeClass(column.DataType, column.ColumnType),
+				declared: mysqlDeclaredType(column.ColumnType),
 			})
 		}
 		var indexes []struct {
@@ -200,4 +204,48 @@ func mysqlTypeClass(dataType, columnType string) string {
 		return "bool"
 	}
 	return "other:" + dataType
+}
+
+// mysqlDeclaredType normalizes the spelling of a type so that two ways of
+// writing the same type compare equal: a boolean is a tinyint of one digit,
+// and the display width of an integer is not a part of the type.
+func mysqlDeclaredType(declared string) string {
+	declared = strings.ToLower(strings.TrimSpace(declared))
+	switch declared {
+	case "bool", "boolean":
+		return "tinyint(1)"
+	}
+	for _, prefix := range []string{"bigint(", "int(", "smallint(", "mediumint("} {
+		if strings.HasPrefix(declared, prefix) {
+			return strings.SplitN(declared, "(", 2)[0]
+		}
+	}
+	return declared
+}
+
+// compareDeclaredTypes compares the types as they are written down. The two
+// dialects spell the same storage differently, so this comparison runs only
+// between two MySQL databases: there it catches a length that the scripts and
+// the row models disagree about.
+func compareDeclaredTypes(t *testing.T, label string, left, right schemaSpec) {
+	t.Helper()
+	for _, table := range left.tables {
+		other, found := right.table(table.name)
+		if !found {
+			continue
+		}
+		for i := range table.columns {
+			if i >= len(other.columns) {
+				break
+			}
+			if table.columns[i].name != other.columns[i].name {
+				continue
+			}
+			if table.columns[i].declared != other.columns[i].declared {
+				t.Errorf("%s: the column %q of the table %q is %q on the left and %q on the right",
+					label, table.columns[i].name, table.name,
+					table.columns[i].declared, other.columns[i].declared)
+			}
+		}
+	}
 }

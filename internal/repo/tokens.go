@@ -122,13 +122,18 @@ func (r *TokensRepo) openAPIToken(userID int64, id, stored string) (string, erro
 // the owner can audit old credentials.
 // The returned slice is always non-nil so JSON callers receive [] instead of
 // null for an owner that has no tokens yet.
+//
+// The order has two keys: MySQL stores a timestamp with a millisecond
+// precision, so two tokens minted in the same millisecond would come back in
+// an order the database alone decides. The id settles it, and it settles it
+// the same way on every database.
 func (r *TokensRepo) APITokens(userID int64) []domain.APIToken {
 	out := make([]domain.APIToken, 0)
 	if userID <= 0 {
 		return out
 	}
 	var rows []apiTokenRow
-	if err := r.DB.Where("user_id = ?", userID).Order("created_at DESC").Find(&rows).Error; err != nil {
+	if err := r.DB.Where("user_id = ?", userID).Order("created_at DESC, id DESC").Find(&rows).Error; err != nil {
 		return out
 	}
 	for _, row := range rows {

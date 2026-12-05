@@ -9,6 +9,10 @@
 --
 -- Every statement is guarded, so the script may run against a database that
 -- already has the table. It writes no rows.
+--
+-- Every table declares its engine and its character set: a table does not
+-- inherit the character set of the connection, so a database created with
+-- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `workflow_template_proposals` (
   `id` varchar(64) NOT NULL,
@@ -32,4 +36,5 @@ CREATE TABLE IF NOT EXISTS `workflow_template_proposals` (
   PRIMARY KEY (`id`),
   KEY `idx_workflow_template_proposals_template` (`template_id`),
   KEY `idx_workflow_template_proposals_status` (`status`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

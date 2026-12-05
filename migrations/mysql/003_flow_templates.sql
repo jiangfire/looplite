@@ -9,6 +9,10 @@
 -- Every statement is guarded, so the script may run against a database that
 -- already has the table. It writes no rows: the six seed templates are
 -- 004_seed_flow_templates.sql.
+--
+-- Every table declares its engine and its character set: a table does not
+-- inherit the character set of the connection, so a database created with
+-- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `flow_template_versions` (
   `template_id` varchar(64) NOT NULL,
@@ -20,4 +24,5 @@ CREATE TABLE IF NOT EXISTS `flow_template_versions` (
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`template_id`,`version`),
   KEY `idx_flow_template_versions_current` (`current`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

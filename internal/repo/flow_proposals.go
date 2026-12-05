@@ -68,8 +68,13 @@ func (r *FlowTemplatesRepo) TemplateProposal(id string) (domain.TemplateProposal
 
 // TemplateProposals lists the proposals of one template, newest first. An
 // empty template id lists them all.
+//
+// The order has two keys: MySQL stores a timestamp with a millisecond
+// precision, so two proposals written in the same millisecond would come back
+// in an order the database alone decides. The id settles it, and it settles
+// it the same way on every database.
 func (r *FlowTemplatesRepo) TemplateProposals(templateID string) []domain.TemplateProposal {
-	query := r.DB.Order("created_at DESC")
+	query := r.DB.Order("created_at DESC, id DESC")
 	if id := strings.TrimSpace(templateID); id != "" {
 		query = query.Where("template_id = ?", id)
 	}

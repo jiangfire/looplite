@@ -9,6 +9,10 @@
 -- Every statement is guarded, so the script may run against a database that
 -- already has the table. It writes no rows: the seed resources are
 -- 006_seed_resources.sql.
+--
+-- Every table declares its engine and its character set: a table does not
+-- inherit the character set of the connection, so a database created with
+-- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `resource_versions` (
   `type` varchar(32) NOT NULL,
@@ -21,4 +25,5 @@ CREATE TABLE IF NOT EXISTS `resource_versions` (
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`type`,`resource_id`,`version`),
   KEY `idx_resource_versions_current` (`current`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
