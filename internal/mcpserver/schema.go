@@ -69,7 +69,7 @@ func toolInputSchema(contract map[string]any, op application.Operation) map[stri
 	}
 	properties["query"] = query
 
-	if op.Method == "POST" || op.Method == "PUT" {
+	if op.Method == "POST" || op.Method == "PUT" || op.Method == "PATCH" {
 		properties["body"] = requestBodySchema(contract, method)
 		if bodyRequired(contract, method) {
 			required = append(required, "body")

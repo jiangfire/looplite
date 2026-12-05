@@ -80,6 +80,48 @@ func TestValidateToolInputRejectsAnUndocumentedMember(t *testing.T) {
 	}
 }
 
+// A PATCH operation carries a request body like POST and PUT do. When the
+// schema builder skipped PATCH (found on the walk: update_work_order rejected
+// every tool call that carried a payload), the whole agent write-back loop
+// was unusable on the MCP exit while the HTTP exit accepted the same call.
+func TestToolInputSchemaDocumentsTheBodyOfPatchOperations(t *testing.T) {
+	var patchOps []application.Operation
+	for _, op := range application.PublicOperations() {
+		if op.Method != "PATCH" {
+			continue
+		}
+		patchOps = append(patchOps, op)
+	}
+	if len(patchOps) == 0 {
+		t.Fatal("the catalog has no PATCH operation to test")
+	}
+	for _, op := range patchOps {
+		schema := ToolInputSchema(op)
+		properties, _ := schema["properties"].(map[string]any)
+		body, ok := properties["body"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: the body container is not documented: %#v", op.Name, properties)
+		}
+		fields, _ := body["properties"].(map[string]any)
+		for _, name := range []string{"expectedVersion", "action", "body"} {
+			if _, ok := fields[name]; !ok {
+				t.Fatalf("%s: body field %q is not documented: %#v", op.Name, name, fields)
+			}
+		}
+		input := map[string]any{
+			"path": map[string]any{"id": "wo-1"},
+			"body": map[string]any{
+				"expectedVersion": float64(2),
+				"action":          "start",
+				"body":            "progress note",
+			},
+		}
+		if err := ValidateToolInput(op, input); err != nil {
+			t.Fatalf("%s: a documented payload was rejected: %v", op.Name, err)
+		}
+	}
+}
+
 // The operation catalog and the HTTP contract are written independently, so a
 // published operation can name a path the contract does not know yet. The
 // schema of such an operation still has to be a valid JSON schema.
