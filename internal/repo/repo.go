@@ -87,6 +87,7 @@ type Store struct {
 	*TokensRepo
 	*WorkOrdersRepo
 	*ScheduleRulesRepo
+	*FlowTemplatesRepo
 	*PreviewsRepo
 }
 
@@ -99,6 +100,7 @@ func newStore(db *gorm.DB) *Store {
 	s.TokensRepo = &TokensRepo{deps: d, users: s.UsersRepo}
 	s.WorkOrdersRepo = &WorkOrdersRepo{deps: d}
 	s.ScheduleRulesRepo = &ScheduleRulesRepo{deps: d}
+	s.FlowTemplatesRepo = &FlowTemplatesRepo{deps: d}
 	s.PreviewsRepo = &PreviewsRepo{deps: d}
 	return s
 }

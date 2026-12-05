@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS `work_order_node_snapshots` (
   `node_prompt` text,
   `task_prompt` text,
   `acceptance` text,
+  `gates` text,
   `required_resources` text,
   `remaining_gates` text,
   `created_at` datetime

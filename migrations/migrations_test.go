@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"looplite/internal/repo"
+	"looplite/internal/workflow"
 )
 
 func TestScriptsAreOrderedAndComplete(t *testing.T) {
@@ -57,5 +58,64 @@ INSERT INTO a VALUES ('it''s; fine');
 	statements := splitStatements(body)
 	if len(statements) != 2 {
 		t.Fatalf("split into %d statements: %v", len(statements), statements)
+	}
+}
+
+// The seed script ships six flow templates (D27). Each one must decode into a
+// valid WorkflowDefinition whose entry node carries acceptance conditions:
+// that is what a claim hands to the agent.
+func TestSeedFlowTemplatesAreValid(t *testing.T) {
+	store, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := Apply(store.DB); err != nil {
+		t.Fatal(err)
+	}
+
+	templates := store.FlowTemplates()
+	if len(templates) != 6 {
+		t.Fatalf("seeded templates = %d, want 6", len(templates))
+	}
+	seen := map[string]bool{}
+	for _, def := range templates {
+		if seen[def.ID] {
+			t.Fatalf("template %q seeded twice", def.ID)
+		}
+		seen[def.ID] = true
+		if def.Version != 1 || def.Status != "published" {
+			t.Fatalf("template %q = v%d %q", def.ID, def.Version, def.Status)
+		}
+		if err := workflow.ValidateTemplate(def); err != nil {
+			t.Fatalf("seeded template %q is invalid: %v", def.ID, err)
+		}
+		entry, err := workflow.EntryNode(def)
+		if err != nil {
+			t.Fatalf("template %q: %v", def.ID, err)
+		}
+		snapshot, err := workflow.BuildNodeSnapshot(def, entry.ID, nil)
+		if err != nil {
+			t.Fatalf("template %q: %v", def.ID, err)
+		}
+		if len(snapshot.Acceptance) == 0 {
+			t.Fatalf("template %q: the entry node declares no acceptance conditions", def.ID)
+		}
+		// Every template ends in exactly one manual gate.
+		gates, err := workflow.RemainingGates(def, entry.ID)
+		if err != nil {
+			t.Fatalf("template %q: %v", def.ID, err)
+		}
+		if len(gates) != 1 {
+			t.Fatalf("template %q: %d approval nodes ahead of the entry, want 1", def.ID, len(gates))
+		}
+	}
+	for _, id := range []string{
+		"generic-product-delivery", "generic-frontend-delivery", "generic-backend-delivery",
+		"dev-flow", "test-flow", "defect-fix-flow",
+	} {
+		if !seen[id] {
+			t.Fatalf("template %q is missing from the seeds", id)
+		}
 	}
 }

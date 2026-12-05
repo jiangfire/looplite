@@ -108,6 +108,7 @@ func (r *WorkOrdersRepo) writeCollections(tx *gorm.DB, v domain.WorkOrder) error
 			Type: v.NodeSnapshot.Type, RolePrompt: v.NodeSnapshot.RolePrompt,
 			NodePrompt: v.NodeSnapshot.NodePrompt, TaskPrompt: v.NodeSnapshot.TaskPrompt,
 			Acceptance:        string(jsonBytes(v.NodeSnapshot.Acceptance)),
+			Gates:             string(jsonBytes(v.NodeSnapshot.Gates)),
 			RequiredResources: string(jsonBytes(v.NodeSnapshot.RequiredResources)),
 			RemainingGates:    string(jsonBytes(v.NodeSnapshot.RemainingGates)),
 			Created:           timePtr(time.Now().UTC()),
@@ -373,6 +374,7 @@ func (r *WorkOrdersRepo) readCollections(order *domain.WorkOrder) {
 			TaskPrompt: snapshot.TaskPrompt,
 		}
 		_ = jsonUnmarshal([]byte(snapshot.Acceptance), &node.Acceptance)
+		_ = jsonUnmarshal([]byte(snapshot.Gates), &node.Gates)
 		_ = jsonUnmarshal([]byte(snapshot.RequiredResources), &node.RequiredResources)
 		_ = jsonUnmarshal([]byte(snapshot.RemainingGates), &node.RemainingGates)
 		order.NodeSnapshot = node

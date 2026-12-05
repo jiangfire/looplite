@@ -134,12 +134,29 @@ type workOrderNodeSnapshotRow struct {
 	NodePrompt        string     `gorm:"column:node_prompt;type:text"`
 	TaskPrompt        string     `gorm:"column:task_prompt;type:text"`
 	Acceptance        string     `gorm:"column:acceptance;type:text"`
+	Gates             string     `gorm:"column:gates;type:text"`
 	RequiredResources string     `gorm:"column:required_resources;type:text"`
 	RemainingGates    string     `gorm:"column:remaining_gates;type:text"`
 	Created           *time.Time `gorm:"column:created_at"`
 }
 
 func (workOrderNodeSnapshotRow) TableName() string { return "work_order_node_snapshots" }
+
+// flowTemplateVersionRow is one published version of a flow template. The
+// payload is the whole WorkflowDefinition; the columns carry what a listing
+// or a lookup filters on. One version of a template is current: the one a
+// new work order binds to.
+type flowTemplateVersionRow struct {
+	TemplateID  string     `gorm:"column:template_id;primaryKey;size:64"`
+	Version     int        `gorm:"column:version;primaryKey"`
+	Name        string     `gorm:"column:name;size:255"`
+	Current     bool       `gorm:"column:current;index:idx_flow_template_versions_current"`
+	Payload     string     `gorm:"column:payload;type:text"`
+	PublishedBy string     `gorm:"column:published_by;size:64"`
+	Created     *time.Time `gorm:"column:created_at"`
+}
+
+func (flowTemplateVersionRow) TableName() string { return "flow_template_versions" }
 
 // workOrderCommentRow is one message in the discussion thread of a work
 // order: an agent asks, a human answers, either side can @-mention.
@@ -275,6 +292,7 @@ func allModels() []any {
 		workOrderEventRow{},
 		workOrderAcceptanceResultRow{},
 		workOrderWatcherRow{},
+		flowTemplateVersionRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

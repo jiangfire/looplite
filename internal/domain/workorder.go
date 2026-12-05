@@ -101,6 +101,10 @@ type NodeSnapshot struct {
 	TaskPrompt string `json:"taskPrompt,omitempty"`
 	// Acceptance holds the acceptance conditions declared on the node.
 	Acceptance []AcceptanceItem `json:"acceptance,omitempty"`
+	// Gates holds the checks that guard leaving the node, declared on the
+	// node: command gates the agent runs and reports, manual gates a human
+	// reviews.
+	Gates []VerificationGate `json:"gates,omitempty"`
 	// RequiredResources are the resources the node needs.
 	RequiredResources []ResourceRef `json:"requiredResources,omitempty"`
 	// RemainingGates lists the gates still ahead of the order.

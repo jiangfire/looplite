@@ -45,15 +45,32 @@ type WorkflowRequirement struct {
 type WorkflowNode struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Type is the node kind: agent, approval, gate.
+	// Type is the node kind: agent does the work, approval is a manual gate a
+	// human judges.
 	Type string `json:"type"`
+	// Role is the name of the role the node plays, such as 开发 or 测试.
+	Role string `json:"role,omitempty"`
+	// RolePrompt is the brief bound to the role. The claim snapshot hands it
+	// to the agent, so the template carries it instead of pointing at a
+	// resource the platform does not have.
+	RolePrompt string `json:"rolePrompt,omitempty"`
 	// TaskPrompt is what the node asks for: 「需要确认什么」 for an approval
 	// node, the brief for an agent node.
 	TaskPrompt string `json:"taskPrompt,omitempty"`
 	// NodePrompt adds instructions that only apply to this instance.
 	NodePrompt string `json:"nodePrompt,omitempty"`
-	// AgentID binds the node to a role of the resource repository.
-	AgentID string `json:"agentId,omitempty"`
+	// Acceptance holds the acceptance conditions declared on the node. They
+	// are instantiated into the work order when it is created, so the agent
+	// self-evaluates them one by one and the human judges them one by one.
+	Acceptance []AcceptanceItem `json:"acceptance,omitempty"`
+	// RequiredResources are the resources the node needs. The template
+	// declares type and id; the version is resolved to the current one when
+	// the order is claimed and locked into the order from then on (D23).
+	RequiredResources []ResourceRef `json:"requiredResources,omitempty"`
+	// Gates are the checks that guard leaving the node: a command gate names
+	// a check the agent runs and reports, a manual gate is reviewed by a
+	// human. The platform judges; it never executes.
+	Gates []VerificationGate `json:"gates,omitempty"`
 	// MetricStage assigns the node's elapsed time to a flow phase. Empty means
 	// a template without a classification; "none" opts out.
 	MetricStage string `json:"metricStage,omitempty"` // clarification, development, testing, none
@@ -113,20 +130,6 @@ type WorkflowCondition struct {
 	Artifact string          `json:"artifact,omitempty"` // declared artifact name
 	Pointer  string          `json:"pointer,omitempty"`  // JSON Pointer
 	Equals   json.RawMessage `json:"equals,omitempty"`
-}
-
-// DefinitionRevision is an immutable snapshot of a flow template so
-// operators can diff and restore a previous version.
-type DefinitionRevision struct {
-	ID        string          `json:"id"`
-	Kind      string          `json:"kind"` // workflow
-	EntityID  string          `json:"entityId"`
-	Version   int             `json:"version"`
-	Revision  int             `json:"revision"`
-	Name      string          `json:"name"`
-	Summary   string          `json:"summary,omitempty"`
-	Payload   json.RawMessage `json:"payload"`
-	CreatedAt time.Time       `json:"createdAt"`
 }
 
 // WorkflowSharing records who published a template and when.
