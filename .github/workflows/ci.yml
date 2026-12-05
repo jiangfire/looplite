@@ -54,6 +54,14 @@ jobs:
           LOOPLITE_E2E_DSN: ${{ runner.temp }}/chain.db
           LOOPLITE_E2E_SUMMARY: ${{ runner.temp }}/summary.txt
         run: go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase -v
+      - name: the self-optimization chain on a real database
+        # The A3 loop against the llmtest double: the summary carries
+        # "# llm_endpoint=fake-scripted" so no reader mistakes this for a
+        # verification of a real model.
+        env:
+          LOOPLITE_E2E_DSN: ${{ runner.temp }}/chain.db
+          LOOPLITE_E2E_SUMMARY: ${{ runner.temp }}/summary.txt
+        run: go test ./internal/httpapi/ -run TestTheSelfOptimizationChainOnARealDatabase -v
       - name: the chain on the binary that ships
         env:
           LOOPLITE_DB_DSN: ${{ runner.temp }}/chain.db
@@ -133,6 +141,14 @@ jobs:
           LOOPLITE_E2E_DSN="$LOOPLITE_MYSQL_DSN" \
             LOOPLITE_E2E_SUMMARY="$RUNNER_TEMP/summary.txt" \
             go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase -v
+      - name: the self-optimization chain on a real database
+        # The A3 loop against the llmtest double: the summary carries
+        # "# llm_endpoint=fake-scripted" so no reader mistakes this for a
+        # verification of a real model.
+        run: |
+          LOOPLITE_E2E_DSN="$LOOPLITE_MYSQL_DSN" \
+            LOOPLITE_E2E_SUMMARY="$RUNNER_TEMP/summary.txt" \
+            go test ./internal/httpapi/ -run TestTheSelfOptimizationChainOnARealDatabase -v
       - name: the cases MySQL handles differently
         run: |
           LOOPLITE_E2E_DSN="$LOOPLITE_MYSQL_DSN" \

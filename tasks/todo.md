@@ -105,6 +105,15 @@
   - [x] **收官运行**:run `47510262329` 全绿(sqlite ✓ / mysql ✓ / compare ✓),链接 `https://github.com/jiangfire/looplite/actions/runs/47510262329`;见证据包第 7.2 / 13 / 14 节
   - [x] **下界表的 id 依据与数字改正 + 机器自证**(监督复审 msg_b6b4415e949d 的唯一保留项):表加「公式」「实测」两栏,`parity_test.go` 照公式 `fmt.Sprintf` 打印两遍,断言实测对得上、下界装得下,公式在代码里找不到也红;下界按「两段都长到头」定(`work_orders.id` 28、协同 id 47/49/50、`api_tokens.id` 20、`preview_sessions.id` 19),提交 `4e66dc5`;见证据包第 15 节
 
+## Task A-LLM: 自优化链路的管道验证(假端点)
+
+- [x] Task A-LLM:监督开卡(msg_25cdecc67531 / msg_9ff13fae3c73),范围=假端点把 A3「提出→判定」全链跑通并入 CI,**验管道不验模型**;真端点挂 item 4 等 Owner——证据包 `tasks/evidence/A-LLM-evidence.md`
+  - [x] `internal/llm/llmtest` 独立小包:OpenAI 兼容替身,断言平台实际发来的请求(路径/头/体逐字段,恰三键、temperature 0.2、[system,user]),剧本只有 Match/Answer 规则表、回复由请求内容决定,无匹配即 500;自测 9 条含 7 条故意打偏,提交 `a4f0cf9`
+  - [x] 替身收敛:`fakeCompletionClient` 删除,全仓 LLM 用途 `httptest.NewServer` 只剩 llmtest 一处(grep 可核);`llm/llm_test.go` 保留(测客户端,监督划界)
+  - [x] A3 全链真机(`selfopt_e2e_test.go`,LOOPLITE_E2E_DSN 门控):样本门槛/冷却按 decided_at/观察期劣化回滚/全量留痕四条硬约束各自独立断言 + 高风险人工 adopt 发布;SQLite 真库 0.7s 绿,提交 `964f4fb`
+  - [x] 三条变异各红一次并已还原:冷却放宽→红在 store 事务内复查(409);劣化恒 false→红在模板未回滚;样本门槛恒 true→红在首提 statusReason
+  - [x] CI 两 job 各加一步,摘要追加 `# llm_endpoint=fake-scripted` + 8 行方言无关状态行;证据包分「管道验证(假端点)」与「真端点(待 Owner)」两段
+
 ## 开放问题(等用户答案)
 
 1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前:仅链接 + preview)
