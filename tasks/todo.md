@@ -107,7 +107,7 @@
 
 ## Task A-LLM: 自优化链路的管道验证(假端点)
 
-- [x] Task A-LLM:监督开卡(msg_25cdecc67531 / msg_9ff13fae3c73),范围=假端点把 A3「提出→判定」全链跑通并入 CI,**验管道不验模型**;真端点挂 item 4 等 Owner——证据包 `tasks/evidence/A-LLM-evidence.md`
+- [x] Task A-LLM:监督开卡(msg_25cdecc67531 / msg_9ff13fae3c73),范围=假端点把 A3「提出→判定」全链跑通并入 CI,**验管道不验模型**;真端点挂 item 4 等 Owner——证据包 `tasks/evidence/A-LLM-evidence.md`。**监督复审:通过,收口**(msg_9db45eb76b9f,2026-12-05;六条验收监督独立核过,含三次替身变异、一次劣化变异、artifact 自行下载 diff、禁区零触碰核对)
   - [x] `internal/llm/llmtest` 独立小包:OpenAI 兼容替身,断言平台实际发来的请求(路径/头/体逐字段,恰三键、temperature 0.2、[system,user]),剧本只有 Match/Answer 规则表、回复由请求内容决定,无匹配即 500;自测 9 条含 7 条故意打偏,提交 `a4f0cf9`
   - [x] 替身收敛:`fakeCompletionClient` 删除,全仓 LLM 用途 `httptest.NewServer` 只剩 llmtest 一处(grep 可核);`llm/llm_test.go` 保留(测客户端,监督划界)
   - [x] A3 全链真机(`selfopt_e2e_test.go`,LOOPLITE_E2E_DSN 门控):样本门槛/冷却按 decided_at/观察期劣化回滚/全量留痕四条硬约束各自独立断言 + 高风险人工 adopt 发布;SQLite 真库 0.7s 绿,提交 `964f4fb`
