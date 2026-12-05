@@ -48,7 +48,7 @@ func (s *Service) OpenDownload(ctx context.Context, p domain.WorkOrderPreview) (
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.CreateTemp("", "agentflow-preview-download-*.zip")
+	file, err := os.CreateTemp("", "looplite-preview-download-*.zip")
 	if err != nil {
 		_ = tmp.Close()
 		return nil, err

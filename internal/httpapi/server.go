@@ -15,6 +15,7 @@ import (
 
 	apidocs "looplite/docs/api"
 	"looplite/internal/apperr"
+	"looplite/internal/authsession"
 	"looplite/internal/preview"
 	"looplite/internal/repo"
 	webassets "looplite/web"
@@ -27,12 +28,14 @@ import (
 type Server struct {
 	repo    *repo.Store
 	preview *preview.Service
+	auth    *authHandlers
 	started time.Time
 }
 
 // New builds the router for a store and the preview service.
 func New(store *repo.Store, previews *preview.Service) *gin.Engine {
 	s := &Server{repo: store, preview: previews, started: time.Now().UTC()}
+	s.auth = newAuthHandlers(store, authsession.NewClientFromEnv())
 	return s.router()
 }
 
@@ -44,6 +47,8 @@ func (s *Server) router() *gin.Engine {
 	api := router.Group("/api")
 	api.GET("/health", s.health)
 	api.GET("/openapi.yaml", s.openAPI)
+	api.POST("/auth/password", s.auth.password)
+	api.GET("/auth/session", s.auth.currentUser)
 
 	// The shell is a single-page app: an unknown path falls back to its
 	// index. The API answers with JSON instead of the shell.
@@ -73,14 +78,14 @@ func (s *Server) shell(c *gin.Context) {
 		requested = "index.html"
 	}
 	if strings.HasPrefix(requested, "api/") {
-		s.fail(c, apperr.New(apperr.NotFound, "接口不存在"))
+		fail(c, apperr.New(apperr.NotFound, "接口不存在"))
 		return
 	}
 	body, err := webassets.Files.ReadFile(requested)
 	if err != nil {
 		body, err = webassets.Files.ReadFile("index.html")
 		if err != nil {
-			s.fail(c, apperr.New(apperr.Unavailable, "网页壳没有随二进制内嵌"))
+			fail(c, apperr.New(apperr.Unavailable, "网页壳没有随二进制内嵌"))
 			return
 		}
 		requested = "index.html"
@@ -90,30 +95,4 @@ func (s *Server) shell(c *gin.Context) {
 		contentType = "application/octet-stream"
 	}
 	c.Data(http.StatusOK, contentType, body)
-}
-
-// fail answers with a classified error, mapped onto the status code this
-// transport uses for that category.
-func (s *Server) fail(c *gin.Context, err *apperr.Error) {
-	c.JSON(statusFor(err.Kind), gin.H{"error": err.Message})
-}
-
-// statusFor maps a failure category onto the HTTP status code.
-func statusFor(kind apperr.Kind) int {
-	switch kind {
-	case apperr.Invalid:
-		return http.StatusBadRequest
-	case apperr.NotFound:
-		return http.StatusNotFound
-	case apperr.Conflict:
-		return http.StatusConflict
-	case apperr.Forbidden:
-		return http.StatusForbidden
-	case apperr.Unavailable:
-		return http.StatusServiceUnavailable
-	case apperr.Upstream:
-		return http.StatusBadGateway
-	default:
-		return http.StatusInternalServerError
-	}
 }

@@ -1,0 +1,216 @@
+// Package migrations holds the schema scripts of the platform and the runner
+// that applies them.
+//
+// A script is plain SQL and stays the only place where a schema change is
+// written down. The runner does one thing: it applies the scripts the
+// database has not seen yet, in numeric order, and writes down every one it
+// applied. It never writes rows of its own and it never runs on the start-up
+// path of the service: the operator asks for it.
+package migrations
+
+import (
+	"embed"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+//go:embed *.sql
+var scripts embed.FS
+
+// trackingTable holds the scripts that were applied already. It is the
+// bookkeeping of the runner, not a part of the schema of the platform.
+const trackingTable = "schema_migrations"
+
+// Script is one schema script of this directory.
+type Script struct {
+	// Version is the number in the file name. It is the order of application.
+	Version int
+	// Name is the description in the file name.
+	Name string
+	// SQL is the script itself.
+	SQL string
+}
+
+// Scripts returns the scripts of this directory, ordered by version.
+func Scripts() ([]Script, error) {
+	entries, err := fs.ReadDir(scripts, ".")
+	if err != nil {
+		return nil, err
+	}
+	list := make([]Script, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		version, name, err := parseName(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		body, err := scripts.ReadFile(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, Script{Version: version, Name: name, SQL: string(body)})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Version < list[j].Version })
+	return list, nil
+}
+
+// parseName reads the name of a script: NNN_description.sql.
+func parseName(file string) (int, string, error) {
+	base := strings.TrimSuffix(file, ".sql")
+	version, name, ok := strings.Cut(base, "_")
+	if !ok {
+		return 0, "", fmt.Errorf("migration %q must be named NNN_description.sql", file)
+	}
+	number, err := strconv.Atoi(version)
+	if err != nil {
+		return 0, "", fmt.Errorf("migration %q must start with a number: %w", file, err)
+	}
+	if number <= 0 {
+		return 0, "", fmt.Errorf("migration %q must start with a number above zero", file)
+	}
+	return number, name, nil
+}
+
+// Apply applies the scripts the database has not seen yet and returns the
+// versions it applied.
+//
+// Running it again applies nothing: the scripts are written so that they may
+// run against a database that has them already, and every applied version is
+// written down in the tracking table.
+func Apply(db *gorm.DB) ([]int, error) {
+	list, err := Scripts()
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureTrackingTable(db); err != nil {
+		return nil, err
+	}
+	applied, err := appliedVersions(db)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]int, 0, len(list))
+	for _, script := range list {
+		if applied[script.Version] {
+			continue
+		}
+		if err := applyScript(db, script); err != nil {
+			return out, err
+		}
+		out = append(out, script.Version)
+	}
+	return out, nil
+}
+
+// ensureTrackingTable creates the bookkeeping table of the runner.
+func ensureTrackingTable(db *gorm.DB) error {
+	statement := "CREATE TABLE IF NOT EXISTS `" + trackingTable + "` (" +
+		"`version` integer PRIMARY KEY, `name` text, `applied_at` datetime)"
+	return db.Exec(statement).Error
+}
+
+// appliedVersions reads the versions that were applied already.
+func appliedVersions(db *gorm.DB) (map[int]bool, error) {
+	applied := map[int]bool{}
+	var rows []struct {
+		Version int `gorm:"column:version"`
+	}
+	if err := db.Table(trackingTable).Find(&rows).Error; err != nil {
+		return applied, err
+	}
+	for _, row := range rows {
+		applied[row.Version] = true
+	}
+	return applied, nil
+}
+
+// applyScript runs one script and writes down that it ran.
+func applyScript(db *gorm.DB, script Script) error {
+	statements := splitStatements(script.SQL)
+	if len(statements) == 0 {
+		return fmt.Errorf("migration %03d_%s is empty", script.Version, script.Name)
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		for _, statement := range statements {
+			if err := tx.Exec(statement).Error; err != nil {
+				return fmt.Errorf("migration %03d_%s: %w", script.Version, script.Name, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return db.Exec(
+		"INSERT INTO `"+trackingTable+"` (`version`, `name`, `applied_at`) VALUES (?, ?, ?)",
+		script.Version, script.Name, time.Now().UTC(),
+	).Error
+}
+
+// splitStatements cuts a script into the statements it holds. A semicolon
+// inside a string, a quoted name or a comment does not end a statement.
+func splitStatements(body string) []string {
+	var out []string
+	var current strings.Builder
+	var quote byte
+	inLineComment := false
+	inBlockComment := false
+	for i := 0; i < len(body); i++ {
+		ch := body[i]
+		switch {
+		case inLineComment:
+			if ch == '\n' {
+				inLineComment = false
+				current.WriteByte(ch)
+			}
+			continue
+		case inBlockComment:
+			if ch == '*' && i+1 < len(body) && body[i+1] == '/' {
+				inBlockComment = false
+				i++
+			}
+			continue
+		case quote != 0:
+			current.WriteByte(ch)
+			if ch == quote {
+				// A doubled quote inside a string is an escaped quote.
+				if i+1 < len(body) && body[i+1] == quote {
+					current.WriteByte(body[i+1])
+					i++
+				} else {
+					quote = 0
+				}
+			}
+			continue
+		}
+		switch {
+		case ch == '-' && i+1 < len(body) && body[i+1] == '-':
+			inLineComment = true
+			i++
+		case ch == '/' && i+1 < len(body) && body[i+1] == '*':
+			inBlockComment = true
+			i++
+		case ch == '\'' || ch == '"' || ch == '`':
+			quote = ch
+			current.WriteByte(ch)
+		case ch == ';':
+			if statement := strings.TrimSpace(current.String()); statement != "" {
+				out = append(out, statement)
+			}
+			current.Reset()
+		default:
+			current.WriteByte(ch)
+		}
+	}
+	if statement := strings.TrimSpace(current.String()); statement != "" {
+		out = append(out, statement)
+	}
+	return out
+}

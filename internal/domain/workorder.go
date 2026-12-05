@@ -43,6 +43,10 @@ type WorkOrder struct {
 	// baseline drift while it runs.
 	FlowTemplateVersion int    `json:"flowTemplateVersion,omitempty"`
 	FlowNodeID          string `json:"flowNodeId,omitempty"`
+	// NodeSnapshot freezes the node the order sits on. The agent reads it to
+	// learn what this step is and what "done" means; a later change of the
+	// template does not touch an order that is already running.
+	NodeSnapshot *NodeSnapshot `json:"nodeSnapshot,omitempty"`
 	// Resources is the snapshot of the resource versions taken when the order
 	// was claimed.
 	Resources []WorkOrderResource `json:"resources,omitempty"`

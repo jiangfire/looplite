@@ -28,6 +28,10 @@ const (
 	Unavailable
 	// Upstream: the dependency is configured but failed to answer.
 	Upstream
+	// Unauthorized: the request carries no identity that may do this.
+	Unauthorized
+	// TooManyRequests: the caller tried too often.
+	TooManyRequests
 )
 
 // Error is what the service layer returns when it refuses to do the work.

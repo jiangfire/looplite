@@ -25,6 +25,18 @@ type userRow struct {
 
 func (userRow) TableName() string { return "users" }
 
+// localAccountRow holds the credential of an account. The value is sealed
+// with the credential keyring, so a copy of the database file does not hand
+// out the credentials themselves.
+type localAccountRow struct {
+	UserID           int64      `gorm:"column:user_id;primaryKey;autoIncrement:false"`
+	CredentialSealed string     `gorm:"column:credential_sealed;type:text"`
+	Created          *time.Time `gorm:"column:created_at"`
+	Updated          *time.Time `gorm:"column:updated_at"`
+}
+
+func (localAccountRow) TableName() string { return "local_accounts" }
+
 type apiTokenRow struct {
 	ID          string     `gorm:"column:id;primaryKey;size:64"`
 	UserID      int64      `gorm:"column:user_id;index:idx_api_tokens_user"`
@@ -40,21 +52,109 @@ type apiTokenRow struct {
 
 func (apiTokenRow) TableName() string { return "api_tokens" }
 
+// workOrderRow is the work order itself: the unit the platform hands out.
+// The collections that belong to it live in their own tables, because they
+// are read on their own and not only together with the order.
 type workOrderRow struct {
-	ID             string     `gorm:"column:id;primaryKey;size:64"`
-	ProjectID      string     `gorm:"column:project_id;index:idx_work_orders_project;size:64"`
-	Number         int        `gorm:"column:number;index:idx_work_orders_number"`
-	Title          string     `gorm:"column:title;size:255"`
-	Status         string     `gorm:"column:status;index:idx_work_orders_status;size:32"`
-	FlowTemplateID string     `gorm:"column:flow_template_id;index:idx_work_orders_template;size:64"`
-	ClaimedBy      string     `gorm:"column:claimed_by;index:idx_work_orders_claimed_by;size:64"`
-	Version        int64      `gorm:"column:version"`
-	Payload        []byte     `gorm:"column:payload;type:json"`
-	Created        *time.Time `gorm:"column:created_at;index:idx_work_orders_project,priority:2"`
-	Updated        *time.Time `gorm:"column:updated_at"`
+	ID                  string     `gorm:"column:id;primaryKey;size:64"`
+	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project;size:64"`
+	Number              int        `gorm:"column:number;index:idx_work_orders_number"`
+	Title               string     `gorm:"column:title;size:255"`
+	Requirement         string     `gorm:"column:requirement;type:text"`
+	IssueID             string     `gorm:"column:issue_id;size:64"`
+	ParentIssueID       string     `gorm:"column:parent_issue_id;size:64"`
+	SourceWorkOrderID   string     `gorm:"column:source_work_order_id;size:64"`
+	RelatedWorkOrderIDs string     `gorm:"column:related_work_order_ids;type:text"`
+	FlowTemplateID      string     `gorm:"column:flow_template_id;index:idx_work_orders_template;size:64"`
+	FlowTemplateVersion int        `gorm:"column:flow_template_version"`
+	FlowNodeID          string     `gorm:"column:flow_node_id;size:64"`
+	Status              string     `gorm:"column:status;index:idx_work_orders_status;size:32"`
+	Version             int64      `gorm:"column:version"`
+	ClaimedBy           string     `gorm:"column:claimed_by;index:idx_work_orders_claimed_by;size:64"`
+	ClaimedAt           *time.Time `gorm:"column:claimed_at"`
+	Created             *time.Time `gorm:"column:created_at;index:idx_work_orders_project,priority:2"`
+	Updated             *time.Time `gorm:"column:updated_at"`
 }
 
 func (workOrderRow) TableName() string { return "work_orders" }
+
+// workOrderAcceptanceRow holds one acceptance condition of a work order.
+type workOrderAcceptanceRow struct {
+	WorkOrderID string `gorm:"column:work_order_id;primaryKey;size:64"`
+	ID          string `gorm:"column:id;primaryKey;size:64"`
+	Title       string `gorm:"column:title;size:255"`
+	Detail      string `gorm:"column:detail;type:text"`
+	Required    bool   `gorm:"column:required"`
+	Position    int    `gorm:"column:position"`
+}
+
+func (workOrderAcceptanceRow) TableName() string { return "work_order_acceptance" }
+
+// workOrderResourceRow holds a resource version a work order is bound to.
+type workOrderResourceRow struct {
+	WorkOrderID string `gorm:"column:work_order_id;primaryKey;size:64"`
+	Type        string `gorm:"column:type;primaryKey;size:32"`
+	ResourceID  string `gorm:"column:resource_id;primaryKey;size:64"`
+	Version     int    `gorm:"column:version"`
+}
+
+func (workOrderResourceRow) TableName() string { return "work_order_resources" }
+
+// workOrderOutputRow holds one delivered artifact of a work order.
+type workOrderOutputRow struct {
+	WorkOrderID string `gorm:"column:work_order_id;primaryKey;size:64"`
+	Position    int    `gorm:"column:position;primaryKey"`
+	Kind        string `gorm:"column:kind;size:32"`
+	Title       string `gorm:"column:title;size:255"`
+	URL         string `gorm:"column:url;size:1024"`
+}
+
+func (workOrderOutputRow) TableName() string { return "work_order_outputs" }
+
+// workOrderReviewRow holds the conclusion of the manual gate.
+type workOrderReviewRow struct {
+	WorkOrderID string     `gorm:"column:work_order_id;primaryKey;size:64"`
+	Decision    string     `gorm:"column:decision;size:32"`
+	Reviewer    string     `gorm:"column:reviewer;size:64"`
+	Note        string     `gorm:"column:note;type:text"`
+	ReviewedAt  *time.Time `gorm:"column:reviewed_at"`
+}
+
+func (workOrderReviewRow) TableName() string { return "work_order_reviews" }
+
+// workOrderNodeSnapshotRow freezes the node a work order sits on: the agent
+// reads it to learn what this step is and what "done" means, even after the
+// template changed.
+type workOrderNodeSnapshotRow struct {
+	WorkOrderID       string     `gorm:"column:work_order_id;primaryKey;size:64"`
+	NodeID            string     `gorm:"column:node_id;size:64"`
+	Name              string     `gorm:"column:name;size:255"`
+	Type              string     `gorm:"column:type;size:32"`
+	RolePrompt        string     `gorm:"column:role_prompt;type:text"`
+	NodePrompt        string     `gorm:"column:node_prompt;type:text"`
+	TaskPrompt        string     `gorm:"column:task_prompt;type:text"`
+	Acceptance        string     `gorm:"column:acceptance;type:text"`
+	RequiredResources string     `gorm:"column:required_resources;type:text"`
+	RemainingGates    string     `gorm:"column:remaining_gates;type:text"`
+	Created           *time.Time `gorm:"column:created_at"`
+}
+
+func (workOrderNodeSnapshotRow) TableName() string { return "work_order_node_snapshots" }
+
+// scheduleRuleRow holds a rule that generates work orders on a schedule.
+type scheduleRuleRow struct {
+	ID             string     `gorm:"column:id;primaryKey;size:64"`
+	Name           string     `gorm:"column:name;size:255"`
+	Cron           string     `gorm:"column:cron;size:128"`
+	Enabled        bool       `gorm:"column:enabled"`
+	FlowTemplateID string     `gorm:"column:flow_template_id;size:64"`
+	Title          string     `gorm:"column:title;size:255"`
+	Requirement    string     `gorm:"column:requirement;type:text"`
+	Created        *time.Time `gorm:"column:created_at"`
+	Updated        *time.Time `gorm:"column:updated_at"`
+}
+
+func (scheduleRuleRow) TableName() string { return "schedule_rules" }
 
 type workOrderPreviewRow struct {
 	ID              string     `gorm:"column:id;primaryKey;size:64"`
@@ -111,8 +211,15 @@ func (previewBlobRow) TableName() string { return "preview_blobs" }
 func allModels() []any {
 	return []any{
 		userRow{},
+		localAccountRow{},
 		apiTokenRow{},
 		workOrderRow{},
+		workOrderAcceptanceRow{},
+		workOrderResourceRow{},
+		workOrderOutputRow{},
+		workOrderReviewRow{},
+		workOrderNodeSnapshotRow{},
+		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},
 		previewBlobRow{},

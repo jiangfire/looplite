@@ -85,6 +85,8 @@ type Store struct {
 	*deps
 	*UsersRepo
 	*TokensRepo
+	*WorkOrdersRepo
+	*ScheduleRulesRepo
 	*PreviewsRepo
 }
 
@@ -95,15 +97,38 @@ func newStore(db *gorm.DB) *Store {
 	s := &Store{deps: d}
 	s.UsersRepo = &UsersRepo{deps: d}
 	s.TokensRepo = &TokensRepo{deps: d, users: s.UsersRepo}
+	s.WorkOrdersRepo = &WorkOrdersRepo{deps: d}
+	s.ScheduleRulesRepo = &ScheduleRulesRepo{deps: d}
 	s.PreviewsRepo = &PreviewsRepo{deps: d}
 	return s
 }
 
-// Open connects the store to the configured datastore. The DSN decides the
-// driver: a MySQL DSN (user:pass@tcp(host)/db) opens MySQL, anything else is
-// a SQLite file path. An empty DSN is a configuration error, not a reason to
-// invent state somewhere else.
+// Open connects the store to the configured datastore and completes the
+// incremental DDL the database is missing. The DSN decides the driver: a
+// MySQL DSN (user:pass@tcp(host)/db) opens MySQL, anything else is a SQLite
+// file path. An empty DSN is a configuration error, not a reason to invent
+// state somewhere else.
+//
+// The schema baseline, the data migrations and the seed rows are NOT run from
+// code: they are plain SQL scripts under migrations/, applied by the
+// operator. What runs here only adds the tables, columns and indexes that
+// are missing.
 func Open(dsn string) (*Store, error) {
+	s, err := Connect(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := autoMigrateIncremental(s.DB); err != nil {
+		s.Close()
+		return nil, fmt.Errorf("auto migrate: %w", err)
+	}
+	return s, nil
+}
+
+// Connect opens the store without touching the schema. It is what the
+// migration runner uses: the scripts under migrations/ are the authority for
+// the schema, and they must see the database as the operator left it.
+func Connect(dsn string) (*Store, error) {
 	dsn = strings.TrimSpace(dsn)
 	if dsn == "" {
 		dsn = strings.TrimSpace(os.Getenv("LOOPLITE_DB_DSN"))
@@ -115,16 +140,7 @@ func Open(dsn string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := newStore(db)
-	// Incremental DDL only (missing columns/tables/indexes) via gorm's
-	// migrator. Schema baselines, data migrations and seed data are NOT run
-	// from code: they are plain SQL scripts under migrations/, applied
-	// manually by the operator.
-	if err := autoMigrateIncremental(s.DB); err != nil {
-		s.Close()
-		return nil, fmt.Errorf("auto migrate: %w", err)
-	}
-	return s, nil
+	return newStore(db), nil
 }
 
 // openDB opens the gorm handle for the DSN.
@@ -170,6 +186,10 @@ func openDB(dsn string) (*gorm.DB, error) {
 func isMySQLDSN(dsn string) bool {
 	return strings.Contains(dsn, "@tcp(") || strings.HasPrefix(dsn, "mysql://")
 }
+
+// IsMySQLDSN reports whether the DSN addresses a MySQL server. The rule lives
+// here, so that every part of the platform reads a datastore the same way.
+func IsMySQLDSN(dsn string) bool { return isMySQLDSN(dsn) }
 
 // Close releases the underlying connection pool. The gorm handle is kept so
 // in-flight background goroutines fail gracefully ("sql: database is closed")

@@ -27,17 +27,43 @@ import (
 	"looplite/internal/httpapi"
 	"looplite/internal/preview"
 	"looplite/internal/repo"
+	"looplite/migrations"
 
 	"github.com/gin-gonic/gin"
 )
 
-// storageDriver names the datastore the DSN selects. The rule matches the one
-// the repo layer uses to pick its driver.
+// storageDriver names the datastore the DSN selects. The rule lives in the
+// repo layer, so every part of the platform reads a datastore the same way.
 func storageDriver(dsn string) string {
-	if strings.Contains(dsn, "@tcp(") || strings.HasPrefix(dsn, "mysql://") {
+	if repo.IsMySQLDSN(dsn) {
 		return "mysql"
 	}
 	return "sqlite"
+}
+
+// applyBaselineScripts applies the SQL scripts under migrations/ and exits.
+// This is the assembly flow of the schema: it runs outside the start-up path
+// of the service, so the service never migrates the database under itself.
+func applyBaselineScripts(dsn string) {
+	release, err := waitSQLiteLock(dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer release()
+	store, err := repo.Connect(dsn)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	applied, err := migrations.Apply(store.DB)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(applied) == 0 {
+		log.Printf("migrations: nothing to apply")
+		return
+	}
+	log.Printf("migrations: applied %v", applied)
 }
 
 func main() {
@@ -45,6 +71,7 @@ func main() {
 	dsn := flag.String("db", "", "datastore DSN: a MySQL DSN opens MySQL, anything else is a SQLite file")
 	tlsCert := flag.String("tls-cert", "", "optional TLS certificate path")
 	tlsKey := flag.String("tls-key", "", "optional TLS private key path")
+	applyMigrations := flag.Bool("migrate", false, "apply the SQL scripts under migrations/ and exit")
 	flag.Parse()
 	loadDotEnv()
 
@@ -52,6 +79,15 @@ func main() {
 	if resolved == "" {
 		log.Fatal("no datastore configured: set -db or LOOPLITE_DB_DSN")
 	}
+	if *applyMigrations {
+		applyBaselineScripts(resolved)
+		return
+	}
+	releaseLock, err := holdSQLiteLock(resolved)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer releaseLock()
 	store, err := repo.Open(resolved)
 	if err != nil {
 		log.Fatal(err)
@@ -70,11 +106,10 @@ func main() {
 		log.Printf("credential keyring current_kid=%s", keyring.CurrentKID())
 	}
 
-	endpoints, err := config.LoadEndpoints("api", strings.TrimSpace(*addr))
+	listenAddr, err := config.ListenAddr(strings.TrimSpace(*addr))
 	if err != nil {
 		log.Fatal(err)
 	}
-	config.SetCurrent(endpoints)
 
 	previewCfg := preview.LoadConfig()
 	previews := preview.NewService(store, preview.NewDBStore(store), previewCfg)
@@ -88,14 +123,14 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := httpapi.New(store, previews)
 
-	listener, inherited, err := listenMain(endpoints.ListenAddr)
+	listener, inherited, err := listenMain(listenAddr)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if inherited {
 		log.Printf("inherited listener %s from pid %d", listener.Addr(), os.Getppid())
 	}
-	log.Printf("storage driver=%v", storageDriver(resolved))
+	log.Printf("storage driver=%s", storageDriver(resolved))
 
 	server := &http.Server{Handler: router, ReadHeaderTimeout: 10 * time.Second}
 	var handedOver atomic.Bool
