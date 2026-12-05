@@ -13,6 +13,7 @@ package migrations
 
 import (
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -75,6 +76,30 @@ func TestTheMySQLSchemaOfTheServiceMatchesTheScripts(t *testing.T) {
 	// The types as they are written down: the length of a varchar column is
 	// the one the row model declares, and the two must not drift apart.
 	compareDeclaredTypes(t, "scripts and service", scripts, automigrated)
+}
+
+// The schema the service builds for itself on SQLite must be the schema the
+// scripts install there too: a deployment that starts on an empty database
+// and a deployment the operator migrated by hand end up with the same
+// database.
+//
+// The comparison runs by the class of the storage and not by its spelling:
+// SQLite has no length, so "text" and "longtext" are the same storage there.
+func TestTheSQLiteSchemaOfTheServiceMatchesTheScripts(t *testing.T) {
+	scriptDSN := strings.TrimSpace(os.Getenv(EnvParitySQLiteDSN))
+	if scriptDSN == "" {
+		t.Skipf("%s is not set: the comparison runs on a running database only",
+			EnvParitySQLiteDSN)
+	}
+	// The service builds the schema for itself: this is the path a
+	// deployment that starts on an empty database takes.
+	store, err := repo.Open(filepath.Join(t.TempDir(), "automigrate.db"))
+	if err != nil {
+		t.Fatalf("the service cannot build its schema on SQLite: %v", err)
+	}
+	defer store.Close()
+	compareSchemas(t, "scripts and service on sqlite",
+		liveSchemaOfSQLite(t, scriptDSN), schemaOfSQLite(t, store))
 }
 
 // createMySQLDatabase creates the database on the server and answers the DSN

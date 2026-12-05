@@ -59,6 +59,16 @@ jobs:
           LOOPLITE_DB_DSN: ${{ runner.temp }}/chain.db
           LOOPLITE_CI_PORT: 18080
         run: bash .github/ci/chain.sh "$RUNNER_TEMP/looplite"
+      - name: the schema the service builds for itself is the schema the scripts install
+        run: |
+          LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/chain.db" \
+            go test ./migrations/ -run TestTheSQLiteSchemaOfTheServiceMatchesTheScripts -v
+      - name: the upload race runs many times over
+        # The upload token is one-time: the loser of the race may read a
+        # rotated token instead of a claimed preview. Both refusals are
+        # legitimate, and the test has to prove that many times over — a
+        # single run does not see the timing that makes the race bite.
+        run: go test ./internal/preview/ -run TestConcurrentUploadStoresOneBundle -count=300
       - name: the summary of the run
         run: |
           cat "$RUNNER_TEMP/summary.txt"
@@ -143,6 +153,8 @@ jobs:
             LOOPLITE_PARITY_MYSQL_ROOT_DSN="$LOOPLITE_MYSQL_ROOT_DSN" \
             LOOPLITE_PARITY_AUTOMIGRATE_DB=looplite_automigrate \
             go test ./migrations/ -run TestTheMySQLSchemaOfTheServiceMatchesTheScripts -v
+      - name: the upload race runs many times over
+        run: go test ./internal/preview/ -run TestConcurrentUploadStoresOneBundle -count=300
       - name: the summary of the run
         run: |
           cat "$RUNNER_TEMP/summary.txt"
