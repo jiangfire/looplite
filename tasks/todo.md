@@ -130,7 +130,8 @@
   - [x] 开跑前一行已报(msg_1ee1529c9f3a):test-flow + payload 字节实测表
   - [x] 演示弧跑通(2026-12-05):20 单 done(纯 HTTP)+ 4 次真实调用;提案一 pending/risk_high(HIGH_TRANSITION,真模型超指令动流转,未裁决留人工队列);提案二 pending/risk_high(HIGH_ACCEPTANCE×2+HIGH_NODE_SET+HIGH_SCOPE+HIGH_TRANSITION×2,真模型自行裁掉 2 节点)→ 人工 adopt 发 v2;**第二次草稿调用 cached=512/696——前缀缓存真端点实命中**;token 合计 prompt=1598/completion=9203/cached=512,预算 5/7
   - [x] 证据包回填(四条 usage 日志行原文+合计表+提案弧 API 要点+现场路径)+摘要 `# llm_endpoint=real-deepseek`;现场保留在 chat-scratch a-demo/(库/日志/提案原文/脚本)
-  - [ ] 一次性报送监督 + 监督在库副本独立核
+  - [x] 一次性报送监督(msg_8dfa17cd4eb4);证据提交 789a723 的 CI run `47531791894` 三 job 全绿
+  - [ ] 监督在库副本独立核 + 验收
 
 ## 开放问题(等用户答案)
 
