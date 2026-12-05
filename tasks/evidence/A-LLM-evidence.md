@@ -117,7 +117,9 @@ ledger=4
 
 状态行全部方言无关（语义值，无 id、无时间戳），两库逐字相同。
 本机模拟两链共写一份摘要 + `grep -v '^#'` 比对：机制成立。
-CI run：（推后回填）
+CI run **47517697006** 一次全绿（sqlite ✓ / mysql ✓ / compare ✓），链接
+`https://github.com/jiangfire/looplite/actions/runs/47517697006`；两份
+artifact 均已下载核对：标记行与 8 行状态行两侧逐字相同。
 
 ## 6. 真端点（待 Owner）
 
