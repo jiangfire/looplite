@@ -109,6 +109,13 @@ func TestSeedFlowTemplatesAreValid(t *testing.T) {
 		if len(gates) != 1 {
 			t.Fatalf("template %q: %d approval nodes ahead of the entry, want 1", def.ID, len(gates))
 		}
+		// Every resource a node declares is seeded: a claim of a seeded
+		// template must not fail on a missing resource.
+		for _, node := range def.Nodes {
+			if _, err := workflow.BuildNodeSnapshot(def, node.ID, store.ResolveCurrentVersion); err != nil {
+				t.Fatalf("template %q node %q: %v", def.ID, node.ID, err)
+			}
+		}
 	}
 	for _, id := range []string{
 		"generic-product-delivery", "generic-frontend-delivery", "generic-backend-delivery",
@@ -116,6 +123,31 @@ func TestSeedFlowTemplatesAreValid(t *testing.T) {
 	} {
 		if !seen[id] {
 			t.Fatalf("template %q is missing from the seeds", id)
+		}
+	}
+}
+
+// The seed resources cover every type of the repository.
+func TestSeedResourcesCoverEveryType(t *testing.T) {
+	store, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := Apply(store.DB); err != nil {
+		t.Fatal(err)
+	}
+	resources := store.Resources("")
+	types := map[string]int{}
+	for _, resource := range resources {
+		types[resource.Type]++
+		if resource.Version != 1 || !resource.Current {
+			t.Fatalf("seeded resource = %+v", resource)
+		}
+	}
+	for _, resourceType := range []string{"cli_config", "skill", "mcp_server"} {
+		if types[resourceType] == 0 {
+			t.Fatalf("no seed resource of type %q", resourceType)
 		}
 	}
 }

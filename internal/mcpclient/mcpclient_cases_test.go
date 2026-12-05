@@ -113,7 +113,7 @@ func TestListToolsRejectsUnusableReplies(t *testing.T) {
 	}
 }
 
-func TestCallToolRejectsAGatewayComplaint(t *testing.T) {
+func TestListToolsRejectsAGatewayComplaint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"gateway failed"}`))
 	}))
@@ -122,7 +122,7 @@ func TestCallToolRejectsAGatewayComplaint(t *testing.T) {
 	client.mu.Lock()
 	client.negotiated = true
 	client.mu.Unlock()
-	if _, err := client.CallToolContext(nil, "x", nil); err == nil {
+	if _, err := client.ListToolsContext(nil); err == nil {
 		t.Fatal("a gateway complaint was accepted")
 	}
 }

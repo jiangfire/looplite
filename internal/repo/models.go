@@ -158,6 +158,23 @@ type flowTemplateVersionRow struct {
 
 func (flowTemplateVersionRow) TableName() string { return "flow_template_versions" }
 
+// resourceVersionRow is one published version of a resource of the resource
+// repository: a CLI configuration fragment, a skill file tree or an MCP
+// server definition. The platform stores the content opaquely; the probe
+// result of an MCP server definition is stored next to it.
+type resourceVersionRow struct {
+	Type        string     `gorm:"column:type;primaryKey;size:32"`
+	ResourceID  string     `gorm:"column:resource_id;primaryKey;size:64"`
+	Version     int        `gorm:"column:version;primaryKey"`
+	Current     bool       `gorm:"column:current;index:idx_resource_versions_current"`
+	Content     string     `gorm:"column:content;type:text"`
+	ProbeResult string     `gorm:"column:probe_result;type:text"`
+	PublishedBy string     `gorm:"column:published_by;size:64"`
+	Created     *time.Time `gorm:"column:created_at"`
+}
+
+func (resourceVersionRow) TableName() string { return "resource_versions" }
+
 // workOrderCommentRow is one message in the discussion thread of a work
 // order: an agent asks, a human answers, either side can @-mention.
 type workOrderCommentRow struct {
@@ -293,6 +310,7 @@ func allModels() []any {
 		workOrderAcceptanceResultRow{},
 		workOrderWatcherRow{},
 		flowTemplateVersionRow{},
+		resourceVersionRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

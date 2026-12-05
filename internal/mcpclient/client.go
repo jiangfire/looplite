@@ -293,16 +293,6 @@ type rpcFault struct {
 	Message string `json:"message"`
 }
 
-// toolOutcome is the result member of a tools/call reply.
-type toolOutcome struct {
-	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"content"`
-	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
-	IsError           bool            `json:"isError,omitempty"`
-}
-
 // toolCatalog is the result member of a tools/list reply.
 type toolCatalog struct {
 	Tools []Tool `json:"tools"`
@@ -324,57 +314,6 @@ func (c *Client) ListToolsContext(ctx context.Context) ([]Tool, error) {
 		return nil, fmt.Errorf("mcp tools/list result: %w", err)
 	}
 	return catalog.Tools, nil
-}
-
-// CallTool runs a remote tool and returns its text output.
-func (c *Client) CallTool(name string, args map[string]any) (string, error) {
-	return c.CallToolContext(context.Background(), name, args)
-}
-
-// CallToolContext is CallTool with a caller-supplied deadline.
-func (c *Client) CallToolContext(ctx context.Context, name string, args map[string]any) (string, error) {
-	text, structured, err := c.CallToolStructuredContext(ctx, name, args)
-	if err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(text) == "" && len(structured) > 0 && string(structured) != "null" {
-		return strings.TrimSpace(string(structured)), nil
-	}
-	return text, nil
-}
-
-// CallToolStructuredContext runs a remote tool and returns both the joined
-// text blocks and the structured content of the MCP 2025-06-18 extension.
-func (c *Client) CallToolStructuredContext(ctx context.Context, name string, args map[string]any) (string, json.RawMessage, error) {
-	params := map[string]any{
-		"name":      name,
-		"arguments": args,
-	}
-	raw, err := c.invoke(ctx, "tools/call", params, "tool "+name)
-	if err != nil {
-		return "", nil, err
-	}
-	var outcome toolOutcome
-	if err := json.Unmarshal(raw, &outcome); err != nil {
-		return strings.TrimSpace(string(raw)), nil, nil
-	}
-	if outcome.IsError {
-		if len(outcome.Content) > 0 && strings.TrimSpace(outcome.Content[0].Text) != "" {
-			return "", nil, fmt.Errorf("mcp tool %s: %s", name, outcome.Content[0].Text)
-		}
-		return "", nil, fmt.Errorf("mcp tool %s returned isError", name)
-	}
-	var blocks []string
-	for _, block := range outcome.Content {
-		if block.Type == "text" && block.Text != "" {
-			blocks = append(blocks, block.Text)
-		}
-	}
-	var structured json.RawMessage
-	if trimmed := bytes.TrimSpace(outcome.StructuredContent); len(trimmed) > 0 && string(trimmed) != "null" {
-		structured = trimmed
-	}
-	return strings.Join(blocks, "\n"), structured, nil
 }
 
 // invoke performs one JSON-RPC call. It opens the session when needed and, if

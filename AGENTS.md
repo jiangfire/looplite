@@ -22,6 +22,7 @@ The current tree is the skeleton after Task A0 (大删到骨架). The domain rep
 | `WorkOrdersRepo` | work orders 及其从属集合（验收条件、资源绑定、产出、人工关口结论、节点快照）与协同面（评论、事件、验收判定、关注者）；CAS 认领与状态机迁移 |
 | `ScheduleRulesRepo` | 定时生成工单的规则（cron 表达式入库前解析校验） |
 | `FlowTemplatesRepo` | flow template 版本（发布即新增版本、同一模板只有一条 current、旧版本保留可读） |
+| `ResourcesRepo` | resource 版本（三类资源 opaque 存储，发布即新增版本、单一 current；MCP 探测结果随版本落库） |
 | `PreviewsRepo` | work order previews、preview sessions、preview blobs |
 
 域重建时新增的领域 Repo（catalog 资产、projects、issues、workflows、work orders、resources）按同一规则加入本表。

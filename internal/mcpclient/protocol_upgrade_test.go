@@ -44,7 +44,7 @@ func (g *versionAwareGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		})
 	case "notifications/initialized":
 		_ = json.NewEncoder(w).Encode(map[string]any{})
-	case "tools/call":
+	case "tools/list":
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"jsonrpc": "2.0", "id": call.ID,
 			"result": g.toolResult,
@@ -56,17 +56,16 @@ func TestHandshakeFallsBackToTheOlderProtocolVersion(t *testing.T) {
 	gateway := &versionAwareGateway{
 		refuseTop: true,
 		toolResult: map[string]any{
-			"content":           []map[string]any{{"type": "text", "text": "body text"}},
-			"structuredContent": map[string]any{"document_id": "d-1", "title": "structured title"},
+			"tools": []map[string]any{{"name": "read_document", "description": "reads one"}},
 		},
 	}
 	server := httptest.NewServer(gateway)
 	defer server.Close()
 
 	client := New(server.URL, nil).WithTransport(server.Client().Transport)
-	text, structured, err := client.CallToolStructuredContext(context.Background(), "get_content", map[string]any{"file_id": "d-1"})
+	tools, err := client.ListToolsContext(context.Background())
 	if err != nil {
-		t.Fatalf("CallToolStructuredContext: %v", err)
+		t.Fatalf("ListToolsContext: %v", err)
 	}
 	if len(gateway.offered) != 2 {
 		t.Fatalf("offered versions = %v, want two attempts", gateway.offered)
@@ -74,28 +73,21 @@ func TestHandshakeFallsBackToTheOlderProtocolVersion(t *testing.T) {
 	if gateway.offered[0] != protocolVersions[0] || gateway.offered[1] != protocolVersions[1] {
 		t.Fatalf("offered versions = %v, want newest first", gateway.offered)
 	}
-	if text != "body text" {
-		t.Fatalf("text = %q", text)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal(structured, &decoded); err != nil {
-		t.Fatalf("structured content is not an object: %v", err)
-	}
-	if decoded["document_id"] != "d-1" {
-		t.Fatalf("structured content = %v", decoded)
+	if len(tools) != 1 || tools[0].Name != "read_document" {
+		t.Fatalf("tools = %+v", tools)
 	}
 }
 
 func TestHandshakeKeepsTheNewestProtocolVersionWhenItIsAccepted(t *testing.T) {
 	gateway := &versionAwareGateway{
-		toolResult: map[string]any{"content": []map[string]any{{"type": "text", "text": "ok"}}},
+		toolResult: map[string]any{"tools": []map[string]any{{"name": "ping"}}},
 	}
 	server := httptest.NewServer(gateway)
 	defer server.Close()
 
 	client := New(server.URL, nil).WithTransport(server.Client().Transport)
-	if _, err := client.CallTool("ping_tool", nil); err != nil {
-		t.Fatalf("CallTool: %v", err)
+	if _, err := client.ListToolsContext(context.Background()); err != nil {
+		t.Fatalf("ListToolsContext: %v", err)
 	}
 	if len(gateway.offered) != 1 || gateway.offered[0] != protocolVersions[0] {
 		t.Fatalf("offered versions = %v, want only the newest", gateway.offered)
