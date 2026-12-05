@@ -1,9 +1,8 @@
 // Package httpapi serves the platform's HTTP surface: the service-level
-// endpoints, the API contract and the embedded web shell.
+// endpoints, the API contract, the domain routes and the embedded web shell.
 //
-// The domain routes are not here yet. They arrive with the workflow,
-// work-order and resource-hub rebuild, and every new domain gets its own
-// handler struct that is injected into Server.
+// Every domain has its own handler struct that is injected into Server; the
+// Server itself only owns the service-level endpoints and the assembly.
 package httpapi
 
 import (

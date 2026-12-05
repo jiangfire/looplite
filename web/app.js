@@ -1,0 +1,856 @@
+// LoopLite 工作台。
+//
+// 一个无构建步骤的单页应用：hash 路由 + fetch。四个业务视图（工单板、
+// 需求池、资源仓库、人工关口）加 API 令牌页，全部读写公开的 HTTP 契约
+// （docs/api/openapi.yaml）。所有动态文本经 esc() 转义后才进 DOM。
+(() => {
+  'use strict';
+
+  const view = document.getElementById('view');
+  const rail = document.getElementById('rail');
+
+  // ---------- 小工具 ----------
+
+  function esc(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    const then = new Date(iso);
+    if (Number.isNaN(then.getTime())) return '—';
+    const seconds = Math.max(0, (Date.now() - then.getTime()) / 1000);
+    let text;
+    if (seconds < 60) text = '刚刚';
+    else if (seconds < 3600) text = `${Math.floor(seconds / 60)} 分钟前`;
+    else if (seconds < 86400) text = `${Math.floor(seconds / 3600)} 小时前`;
+    else if (seconds < 7 * 86400) text = `${Math.floor(seconds / 86400)} 天前`;
+    else text = then.toLocaleDateString('zh-CN');
+    return `<span title="${esc(then.toLocaleString('zh-CN'))}">${esc(text)}</span>`;
+  }
+
+  // 自绘的 24 视窗描边图标；只随 currentColor 上色。
+  const ICONS = {
+    board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7.5" rx="1.4"/>',
+    pool: '<path d="M4 13.5h4l1.6 2.5h4.8L16 13.5h4"/><path d="M5.2 5.5h13.6L20 13.5v3.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.4z"/>',
+    resources: '<path d="M12 3.8 20 8l-8 4.2L4 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
+    gate: '<path d="M12 3.6 19 6v5.4c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/>',
+    tokens: '<circle cx="8" cy="14.5" r="3.6"/><path d="M11 11.5 20 3m-3.5 3.5 2.6 2.6M14 9l2.4 2.4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/>',
+    moon: '<path d="M20 14.2A8.2 8.2 0 0 1 9.8 4 8.4 8.4 0 1 0 20 14.2z"/>',
+    refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 3.6v4h-4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>',
+    trash: '<path d="M4 7h16M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9l.8-12"/>',
+    back: '<path d="M15 5.5 8.5 12l6.5 6.5"/>',
+  };
+
+  function icon(name, size = 18) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
+      ` stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  }
+
+  const STATUS = {
+    open: ['待认领', 'neutral'],
+    claimed: ['已认领', 'info'],
+    in_progress: ['进行中', 'info'],
+    blocked: ['已阻塞', 'warn'],
+    in_review: ['待验收', 'warn'],
+    done: ['已完成', 'success'],
+    cancelled: ['已取消', 'muted'],
+  };
+
+  function statusBadge(status) {
+    const [label, tone] = STATUS[status] || [status, 'neutral'];
+    const lamp = status === 'in_progress' ? '<span class="lamp"></span>' : '';
+    return `<span class="badge" data-tone="${esc(tone)}">${lamp}${esc(label)}</span>`;
+  }
+
+  const RESOURCE_TYPES = { cli_config: 'CLI 配置', skill: 'Skill', mcp_server: 'MCP 服务' };
+
+  // ---------- API ----------
+
+  async function api(method, path, body) {
+    const options = { method, headers: {} };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, options);
+    if (response.status === 401) {
+      location.replace('/login.html');
+      throw new Error('未登录');
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.error || `请求失败（${response.status}）`);
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
+  }
+
+  // ---------- 身份 ----------
+
+  let me = null;
+
+  async function loadMe() {
+    const payload = await api('GET', '/api/auth/session');
+    me = payload.user;
+  }
+
+  // showMe writes the identity chip; the rail must exist already.
+  function showMe() {
+    const chip = document.getElementById('railUser');
+    if (!chip || !me) return;
+    const name = me.chineseName || me.loginName || '?';
+    chip.textContent = name.slice(0, 1).toUpperCase();
+    chip.title = name;
+  }
+
+  // ---------- 路由 ----------
+
+  const NAV = [
+    ['board', '工单板', 'board'],
+    ['pool', '需求池', 'pool'],
+    ['resources', '资源仓库', 'resources'],
+    ['gate', '人工关口', 'gate'],
+    ['tokens', 'API 令牌', 'tokens'],
+  ];
+
+  function renderRail(active) {
+    rail.innerHTML = NAV.map(([key, label, glyph]) =>
+      `<a class="rail-btn" href="#/${key}" data-nav="${key}" title="${label}" aria-label="${label}"` +
+      `${active === key ? ' aria-current="page"' : ''}>${icon(glyph)}</a>`).join('') +
+      `<span class="spacer"></span>` +
+      `<button class="rail-btn" id="themeToggle" title="切换主题" aria-label="切换主题">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>` +
+      `<span class="rail-user" id="railUser"></span>`;
+    document.getElementById('themeToggle').addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('looplite.theme.v3', next); } catch (_) { /* 存不进去就只影响本页 */ }
+      renderRail(active);
+    });
+    showMe();
+  }
+
+  function route() {
+    const hash = location.hash || '#/board';
+    const parts = hash.slice(2).split('/').filter(Boolean);
+    const page = parts[0] || 'board';
+    renderRail(page === 'orders' ? 'board' : page);
+    const routes = {
+      board: () => viewBoard(),
+      pool: () => viewPool(),
+      orders: () => viewOrder(parts[1]),
+      resources: () => parts[1] ? viewResource(parts[1], parts[2]) : viewResources(),
+      gate: () => viewGate(),
+      tokens: () => viewTokens(),
+    };
+    (routes[page] || routes.board)().catch(showError);
+  }
+
+  function showError(err) {
+    if (err && err.message === '未登录') return;
+    view.innerHTML = `<div class="view"><div class="alert-error" role="alert">${esc(err.message || err)}</div></div>`;
+  }
+
+  function pageHead(title, desc, actions = '') {
+    return `<div class="page-head"><div><h1>${esc(title)}</h1><p class="desc">${esc(desc)}</p></div>` +
+      `<div class="grow"></div><div class="actions">${actions}</div></div>`;
+  }
+
+  // ---------- 工单行 ----------
+
+  function orderRow(order) {
+    const who = order.claimedBy || '未认领';
+    return `<div class="row" role="link" tabindex="0" data-open-order="${esc(order.id)}">
+      <span class="num mono">#${esc(order.number)}</span>
+      <span class="title">${esc(order.title)}</span>
+      ${statusBadge(order.status)}
+      <span class="meta hide-narrow">${esc(order.flowTemplateId || '无模板')}</span>
+      <span class="meta">${fmtTime(order.updatedAt)}</span>
+      <span class="who">${esc(who)}</span>
+    </div>`;
+  }
+
+  function bindOrderRows(root) {
+    root.querySelectorAll('[data-open-order]').forEach(rowEl => {
+      const open = () => { location.hash = `#/orders/${rowEl.dataset.openOrder}`; };
+      rowEl.addEventListener('click', open);
+      rowEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+    });
+  }
+
+  // ---------- 工单板 ----------
+
+  const BOARD_TABS = [
+    ['', '全部'], ['open', '待认领'], ['in_progress', '进行中'],
+    ['blocked', '已阻塞'], ['in_review', '待验收'], ['done', '已完成'],
+  ];
+  let boardTab = '';
+
+  async function viewBoard() {
+    document.title = '工单板 · LoopLite';
+    const { orders } = await api('GET', '/api/work-orders');
+    const counts = { '': orders.length };
+    for (const order of orders) counts[order.status] = (counts[order.status] || 0) + 1;
+    const shown = boardTab ? orders.filter(o => o.status === boardTab) : orders;
+    view.innerHTML = `<div class="view">
+      ${pageHead('工单板', '全部工单及其状态。点击一行进入详情。')}
+      <div class="tabs" role="tablist">${BOARD_TABS.map(([key, label]) =>
+        `<button role="tab" data-tab="${key}" aria-selected="${boardTab === key}">${label}<span class="count">${counts[key] || 0}</span></button>`).join('')}
+      </div>
+      <div class="panel rows">
+        ${shown.length ? shown.map(orderRow).join('') :
+          `<div class="empty"><div class="big">没有工单</div>需求池里新建一条，或等定时规则生成。</div>`}
+      </div>
+    </div>`;
+    view.querySelectorAll('[data-tab]').forEach(tab => tab.addEventListener('click', () => {
+      boardTab = tab.dataset.tab;
+      viewBoard().catch(showError);
+    }));
+    bindOrderRows(view);
+  }
+
+  // ---------- 需求池 ----------
+
+  async function viewPool() {
+    document.title = '需求池 · LoopLite';
+    const { orders } = await api('GET', '/api/work-orders?status=open');
+    view.innerHTML = `<div class="view">
+      ${pageHead('需求池', '待认领的工单。新建一条，或等定时规则到点生成。',
+        `<button class="btn primary" id="poolNew">${icon('plus', 15)} 新建工单</button>`)}
+      <div class="panel" id="poolFormPanel" hidden>
+        <div class="panel-head">新建工单<span class="hint">填流程模板时，验收条件以模板节点声明为准</span></div>
+        <div class="panel-body">
+          <form id="poolForm">
+            <div class="form-grid">
+              <div class="field"><label for="fProject">项目 ID</label><input class="input" id="fProject" required maxlength="64"></div>
+              <div class="field"><label for="fTitle">标题</label><input class="input" id="fTitle" required maxlength="255"></div>
+            </div>
+            <div class="field"><label for="fRequirement">需求描述</label><textarea class="input" id="fRequirement"></textarea></div>
+            <div class="field"><label for="fTemplate">流程模板 ID（可选）</label><input class="input mono" id="fTemplate" maxlength="64" placeholder="如 generic-product-delivery">
+              <div class="hint">填了模板，工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
+            <div class="field" id="fAcceptanceField"><label>验收条件（无模板时生效）</label>
+              <div id="fAcceptanceRows"></div>
+              <button class="btn sm" type="button" id="fAcceptanceAdd">${icon('plus', 13)} 加一条</button>
+            </div>
+            <p class="form-error" id="poolError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="poolCancel">取消</button>
+              <button class="btn primary" type="submit">创建</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="panel rows">
+        ${orders.length ? orders.map(orderRow).join('') :
+          `<div class="empty"><div class="big">需求池是空的</div>点右上角「新建工单」派一条活。</div>`}
+      </div>
+    </div>`;
+    bindOrderRows(view);
+
+    const panel = document.getElementById('poolFormPanel');
+    document.getElementById('poolNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('poolCancel').addEventListener('click', () => { panel.hidden = true; });
+
+    const rows = document.getElementById('fAcceptanceRows');
+    const addAcceptanceRow = () => {
+      const row = document.createElement('div');
+      row.className = 'accept-item';
+      row.innerHTML = `<span class="name"><input class="input" placeholder="验收条件标题" maxlength="255"></span>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)">
+          <input type="checkbox"> 必过</label>
+        <button class="btn icon sm" type="button" title="删除" aria-label="删除">${icon('trash', 14)}</button>`;
+      row.querySelector('button').addEventListener('click', () => row.remove());
+      rows.appendChild(row);
+    };
+    document.getElementById('fAcceptanceAdd').addEventListener('click', addAcceptanceRow);
+
+    document.getElementById('poolForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('poolError');
+      errorLine.textContent = '';
+      const acceptance = [...rows.querySelectorAll('.accept-item')]
+        .map((rowEl, index) => ({
+          id: `a${index + 1}`,
+          title: rowEl.querySelector('input.input').value.trim(),
+          required: rowEl.querySelector('input[type=checkbox]').checked,
+        }))
+        .filter(item => item.title);
+      const body = {
+        projectId: document.getElementById('fProject').value.trim(),
+        title: document.getElementById('fTitle').value.trim(),
+        requirement: document.getElementById('fRequirement').value,
+        flowTemplateId: document.getElementById('fTemplate').value.trim(),
+      };
+      if (acceptance.length && !body.flowTemplateId) body.acceptance = acceptance;
+      try {
+        const created = await api('POST', '/api/work-orders', body);
+        location.hash = `#/orders/${created.workOrder.id}`;
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+  }
+
+  // ---------- 工单详情 ----------
+
+  const ACTION_LABELS = {
+    start: '开始', progress: '进展', block: '阻塞', unblock: '解除阻塞', release: '释放',
+  };
+
+  async function viewOrder(id) {
+    if (!id) { location.hash = '#/board'; return; }
+    const detail = await api('GET', `/api/work-orders/${encodeURIComponent(id)}`);
+    const order = detail.workOrder;
+    document.title = `#${order.number} ${order.title} · LoopLite`;
+    const mine = order.assignedToMe;
+    const final = order.status === 'done' || order.status === 'cancelled';
+    const snapshot = order.nodeSnapshot;
+
+    const actions = [];
+    if (order.status === 'open') actions.push(`<button class="btn soft" data-act="claim">认领</button>`);
+    if (mine) {
+      for (const action of order.actions || []) {
+        if (ACTION_LABELS[action]) actions.push(`<button class="btn" data-act="${action}">${ACTION_LABELS[action]}</button>`);
+      }
+    }
+    if (!final) actions.push(`<button class="btn" data-act="edit">编辑需求</button>`);
+    actions.push(`<button class="btn" data-act="watch">${(detail.watchers || []).includes(me.loginName) ? '取消关注' : '关注'}</button>`);
+
+    view.innerHTML = `<div class="view">
+      ${pageHead(`#${order.number} ${order.title}`, `${order.projectId} · ${order.flowTemplateId ? `${order.flowTemplateId} v${order.flowTemplateVersion}` : '无模板'}`,
+        `<a class="btn icon" href="#/board" title="返回" aria-label="返回">${icon('back')}</a>`)}
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap">
+        ${statusBadge(order.status)}
+        <span class="meta" style="color:var(--hui-text-3);font-size:12px">
+          ${order.claimedBy ? `认领人 ${esc(order.claimedBy)} · ` : ''}更新于 ${fmtTime(order.updatedAt)} · v${order.version}
+        </span>
+        <span class="grow" style="flex:1"></span>
+        ${actions.join('')}
+      </div>
+      <p class="form-error" id="orderError" role="alert"></p>
+      <div class="detail-grid">
+        <div class="stack">
+          <div class="panel" id="requirementPanel">
+            <div class="panel-head">需求</div>
+            <div class="panel-body">
+              <div id="requirementView" style="white-space:pre-wrap">${esc(order.requirement || '（没有填写需求描述）')}</div>
+              <form id="requirementForm" hidden>
+                <div class="field"><label>标题</label><input class="input" id="eTitle" value="${esc(order.title)}" maxlength="255"></div>
+                <div class="field"><label>需求描述</label><textarea class="input" id="eRequirement">${esc(order.requirement)}</textarea></div>
+                <div class="form-actions"><button class="btn" type="button" id="eCancel">取消</button>
+                <button class="btn primary" type="submit">保存</button></div>
+              </form>
+            </div>
+          </div>
+          ${acceptancePanel(order, detail.acceptanceResults)}
+          ${snapshot ? snapshotPanel(snapshot, order.resources) : ''}
+          ${outputsPanel(order, mine)}
+          ${order.status === 'in_review' ? reviewPanel(order) : ''}
+          ${order.review ? `<div class="panel"><div class="panel-head">关口结论</div><div class="panel-body">
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+              <span class="badge" data-tone="${order.review.decision === 'approved' ? 'success' : 'error'}">${order.review.decision === 'approved' ? '通过' : '驳回'}</span>
+              <span style="color:var(--hui-text-2);font-size:13px">${esc(order.review.reviewer)} · ${fmtTime(order.review.reviewedAt)}</span>
+            </div>
+            ${order.review.note ? `<div style="white-space:pre-wrap;font-size:13.5px">${esc(order.review.note)}</div>` : ''}
+          </div></div>` : ''}
+          <div class="panel">
+            <div class="panel-head">讨论<span class="hint">${detail.comments.length} 条</span></div>
+            <div class="panel-body">
+              <div id="commentList">${detail.comments.map(commentHTML).join('') || '<div class="empty" style="padding:16px">还没有讨论。</div>'}</div>
+              <form id="commentForm" style="margin-top:12px">
+                <div class="field"><textarea class="input" id="cBody" placeholder="写下问题或结论，@用户名 会提及对方" required></textarea></div>
+                <div class="form-actions"><button class="btn primary" type="submit">评论</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+        <div class="stack">
+          ${mine && order.status === 'in_progress' ? submitPanel(order, detail.acceptanceResults) : ''}
+          <div class="panel"><div class="panel-head">时间线</div><div class="panel-body">
+            <ul class="timeline">${detail.events.map(event => `<li>
+              <span class="mono">${esc(event.type)}</span> · ${esc(event.actor)}${event.detail ? ` — ${esc(event.detail)}` : ''}
+              <span class="t">${fmtTime(event.createdAt)}</span></li>`).join('') || '<li>还没有事件。</li>'}</ul>
+          </div></div>
+          <div class="panel"><div class="panel-head">信息</div><div class="panel-body"><dl class="kv">
+            <dt>工单号</dt><dd class="mono">#${esc(order.number)}</dd>
+            <dt>项目</dt><dd>${esc(order.projectId)}</dd>
+            <dt>创建</dt><dd>${fmtTime(order.createdAt)}</dd>
+            ${order.sourceWorkOrderId ? `<dt>来源工单</dt><dd><a href="#/orders/${esc(order.sourceWorkOrderId)}" class="mono">${esc(order.sourceWorkOrderId)}</a></dd>` : ''}
+            <dt>关注者</dt><dd>${(detail.watchers || []).map(esc).join('、') || '—'}</dd>
+          </dl></div></div>
+        </div>
+      </div>
+    </div>`;
+
+    bindOrderActions(order, detail);
+  }
+
+  function commentHTML(comment) {
+    return `<div class="comment">
+      <div class="head"><span class="author">${esc(comment.author)}</span>
+        <span class="kind">${comment.authorKind === 'human' ? '人' : 'agent'}</span>
+        <span class="time">${fmtTime(comment.createdAt)}</span></div>
+      <div class="body">${esc(comment.body)}</div>
+    </div>`;
+  }
+
+  function verdictBadge(result) {
+    const tone = result.verdict === 'pass' ? 'success' : 'error';
+    const label = `${result.judge === 'human' ? '人' : 'agent'} ${result.verdict === 'pass' ? '通过' : '不通过'}`;
+    return `<span class="badge" data-tone="${tone}" title="${esc(result.note || '')}">${label}</span>`;
+  }
+
+  function acceptancePanel(order, results) {
+    const byAcceptance = {};
+    for (const result of results || []) {
+      (byAcceptance[result.acceptanceId] = byAcceptance[result.acceptanceId] || []).push(result);
+    }
+    const items = (order.acceptance || []).map(item => `<div class="accept-item">
+      <span class="name">${esc(item.title)}${item.required ? '<span class="req">*</span>' : ''}
+        <div class="hint mono" style="font-size:11px;color:var(--hui-text-3)">${esc(item.id)}</div></span>
+      <span class="verdicts">${(byAcceptance[item.id] || []).map(verdictBadge).join('') || '<span class="hint" style="color:var(--hui-text-3);font-size:12px">未判定</span>'}</span>
+    </div>`).join('');
+    return `<div class="panel"><div class="panel-head">验收条件<span class="hint">必过项标 *，人工关口逐条判定</span></div>
+      <div class="panel-body">${items || '<div class="empty" style="padding:16px">没有验收条件。</div>'}</div></div>`;
+  }
+
+  function snapshotPanel(snapshot, resources) {
+    const gates = (snapshot.gates || []).map(gate =>
+      `<div class="accept-item"><span class="name">${esc(gate.name)}<div class="hint" style="font-size:12px;color:var(--hui-text-3)">${esc((gate.commands || []).join(' && ') || gate.mode || '')}</div></span></div>`).join('');
+    const remaining = (snapshot.remainingGates || []).map(gate => `<span class="chip">${esc(gate.name)}</span>`).join('');
+    const locked = (resources || []).map(res => `<span class="chip mono">${esc(res.type)}/${esc(res.id)} v${esc(res.version)}</span>`).join('');
+    return `<div class="panel"><div class="panel-head">节点快照<span class="hint">认领时锁定，工单期间不随模板漂移</span></div>
+      <div class="panel-body">
+        <dl class="kv" style="margin-bottom:10px">
+          <dt>节点</dt><dd>${esc(snapshot.name)}（<span class="mono">${esc(snapshot.type)}</span>）</dd>
+          ${snapshot.rolePrompt ? `<dt>角色引导</dt><dd style="white-space:pre-wrap">${esc(snapshot.rolePrompt)}</dd>` : ''}
+          ${snapshot.taskPrompt ? `<dt>任务</dt><dd style="white-space:pre-wrap">${esc(snapshot.taskPrompt)}</dd>` : ''}
+        </dl>
+        ${locked ? `<div class="field"><label>锁定的资源版本</label><div class="chips">${locked}</div></div>` : ''}
+        ${gates ? `<div class="field"><label>离开本节点的检查</label>${gates}</div>` : ''}
+        ${remaining ? `<div class="field"><label>剩余关口</label><div class="chips">${remaining}</div></div>` : ''}
+      </div></div>`;
+  }
+
+  function outputsPanel(order, mine) {
+    const list = (order.outputs || []).map(output => `<div class="accept-item">
+      <span class="name"><span class="chip">${esc(output.kind)}</span> ${esc(output.title)}</span>
+      ${output.url ? `<a href="${esc(output.url)}" target="_blank" rel="noopener noreferrer" style="font-size:12.5px">打开 ↗</a>` : ''}
+    </div>`).join('');
+    const form = mine && order.status !== 'done' && order.status !== 'cancelled' ? `
+      <form id="outputForm" style="margin-top:10px">
+        <div class="form-grid" style="grid-template-columns:120px 1fr 1fr">
+          <select class="input" id="oKind"><option>pr</option><option>branch</option><option>file</option><option>link</option><option>report</option></select>
+          <input class="input" id="oTitle" placeholder="产出标题" required maxlength="255">
+          <input class="input" id="oUrl" placeholder="链接（可选）" maxlength="1024">
+        </div>
+        <div class="form-actions" style="margin-top:8px"><button class="btn sm" type="submit">追加产出</button></div>
+      </form>` : '';
+    return `<div class="panel"><div class="panel-head">产出<span class="hint">${(order.outputs || []).length} 项</span></div>
+      <div class="panel-body">${list || '<div class="empty" style="padding:12px">还没有产出。</div>'}${form}</div></div>`;
+  }
+
+  function reviewPanel(order) {
+    const items = (order.acceptance || []).map(item => `<div class="accept-item" data-acceptance="${esc(item.id)}">
+      <span class="name">${esc(item.title)}${item.required ? '<span class="req">*</span>' : ''}</span>
+      <span class="verdict-choice">
+        <label><input type="radio" name="v-${esc(item.id)}" value="pass"> 通过</label>
+        <label><input type="radio" name="v-${esc(item.id)}" value="fail"> 不通过</label>
+      </span>
+    </div>`).join('');
+    return `<div class="panel"><div class="panel-head">人工关口<span class="hint">逐条判定后通过或驳回；驳回意见会进入讨论串</span></div>
+      <div class="panel-body">
+        <form id="reviewForm">
+          ${items || '<div class="empty" style="padding:12px">没有需要判定的条件。</div>'}
+          <div class="field" style="margin-top:10px"><label>结论意见</label><textarea class="input" id="rNote" placeholder="通过或驳回的说明"></textarea></div>
+          <div class="form-actions">
+            <button class="btn danger-outline" type="submit" data-decision="reject">驳回</button>
+            <button class="btn primary" type="submit" data-decision="approve">通过</button>
+          </div>
+        </form>
+      </div></div>`;
+  }
+
+  function submitPanel(order, results) {
+    const judged = {};
+    for (const result of results || []) if (result.judge === 'agent') judged[result.acceptanceId] = result;
+    const items = (order.acceptance || []).map(item => {
+      const prior = judged[item.id];
+      return `<div class="accept-item" data-acceptance="${esc(item.id)}">
+        <span class="name">${esc(item.title)}${item.required ? '<span class="req">*</span>' : ''}</span>
+        <span class="verdict-choice">
+          <label><input type="radio" name="s-${esc(item.id)}" value="pass" ${prior && prior.verdict === 'pass' ? 'checked' : ''}> 通过</label>
+          <label><input type="radio" name="s-${esc(item.id)}" value="fail" ${prior && prior.verdict === 'fail' ? 'checked' : ''}> 不通过</label>
+        </span>
+      </div>`;
+    }).join('');
+    return `<div class="panel"><div class="panel-head">提交验收<span class="hint">自评每条验收条件后送人工关口</span></div>
+      <div class="panel-body"><form id="submitForm">
+        ${items}
+        <div class="form-actions" style="margin-top:10px"><button class="btn primary" type="submit">提交验收</button></div>
+      </form></div></div>`;
+  }
+
+  function bindOrderActions(order, detail) {
+    const errorLine = document.getElementById('orderError');
+    const failWith = err => { errorLine.textContent = err.message || String(err); };
+    const reload = () => viewOrder(order.id).catch(showError);
+
+    view.querySelectorAll('[data-act]').forEach(button => button.addEventListener('click', async () => {
+      errorLine.textContent = '';
+      const act = button.dataset.act;
+      try {
+        if (act === 'claim') {
+          await api('POST', `/api/work-orders/${order.id}/claim`, { expectedVersion: order.version });
+        } else if (act === 'watch') {
+          const watching = (detail.watchers || []).includes(me.loginName);
+          await api('POST', `/api/work-orders/${order.id}/watchers`, { watch: !watching });
+        } else if (act === 'edit') {
+          document.getElementById('requirementView').hidden = true;
+          document.getElementById('requirementForm').hidden = false;
+          return;
+        } else if (act === 'progress' || act === 'block') {
+          askInline(act === 'progress' ? '进展说明' : '阻塞原因', async body => {
+            await api('PATCH', `/api/work-orders/${order.id}`, { expectedVersion: order.version, action: act, body });
+            reload();
+          }, failWith);
+          return;
+        } else {
+          await api('PATCH', `/api/work-orders/${order.id}`, { expectedVersion: order.version, action: act });
+        }
+        reload();
+      } catch (err) { failWith(err); }
+    }));
+
+    const editForm = document.getElementById('requirementForm');
+    if (editForm) {
+      document.getElementById('eCancel').addEventListener('click', () => {
+        document.getElementById('requirementView').hidden = false;
+        editForm.hidden = true;
+      });
+      editForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        try {
+          await api('PATCH', `/api/work-orders/${order.id}`, {
+            expectedVersion: order.version,
+            title: document.getElementById('eTitle').value.trim(),
+            requirement: document.getElementById('eRequirement').value,
+          });
+          reload();
+        } catch (err) { failWith(err); }
+      });
+    }
+
+    const outputForm = document.getElementById('outputForm');
+    if (outputForm) outputForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      try {
+        await api('POST', `/api/work-orders/${order.id}/outputs`, {
+          expectedVersion: order.version,
+          outputs: [{
+            kind: document.getElementById('oKind').value,
+            title: document.getElementById('oTitle').value.trim(),
+            url: document.getElementById('oUrl').value.trim(),
+          }],
+        });
+        reload();
+      } catch (err) { failWith(err); }
+    });
+
+    const commentForm = document.getElementById('commentForm');
+    if (commentForm) commentForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const body = document.getElementById('cBody').value.trim();
+      if (!body) return;
+      const mentions = [...new Set([...body.matchAll(/@([A-Za-z0-9_.-]+)/g)].map(match => match[1]))];
+      try {
+        await api('POST', `/api/work-orders/${order.id}/comments`, { body, mentions });
+        reload();
+      } catch (err) { failWith(err); }
+    });
+
+    const submitForm = document.getElementById('submitForm');
+    if (submitForm) submitForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      errorLine.textContent = '';
+      const results = collectVerdicts(submitForm, 's-');
+      if (results === null) { errorLine.textContent = '每条必过条件都要给出自评。'; return; }
+      try {
+        await api('POST', `/api/work-orders/${order.id}/submit`, {
+          expectedVersion: order.version, acceptanceResults: results,
+        });
+        reload();
+      } catch (err) { failWith(err); }
+    });
+
+    const reviewForm = document.getElementById('reviewForm');
+    if (reviewForm) {
+      let decision = 'approve';
+      reviewForm.querySelectorAll('[data-decision]').forEach(button =>
+        button.addEventListener('click', () => { decision = button.dataset.decision; }));
+      reviewForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        errorLine.textContent = '';
+        const results = collectVerdicts(reviewForm, 'v-', true);
+        try {
+          await api('POST', `/api/work-orders/${order.id}/review`, {
+            expectedVersion: order.version,
+            decision,
+            note: document.getElementById('rNote').value.trim(),
+            acceptanceResults: results,
+          });
+          reload();
+        } catch (err) { failWith(err); }
+      });
+    }
+  }
+
+  // askInline 在页头错误行上方展开一个一次性的输入条，替代浏览器 prompt。
+  function askInline(placeholder, onSubmit, onError) {
+    const host = document.getElementById('orderError');
+    const bar = document.createElement('form');
+    bar.className = 'secret-once';
+    bar.style.marginBottom = '10px';
+    bar.innerHTML = `<input class="input" style="flex:1" required maxlength="2000" placeholder="${esc(placeholder)}">
+      <button class="btn sm primary" type="submit">确定</button>
+      <button class="btn sm" type="button">取消</button>`;
+    host.before(bar);
+    const input = bar.querySelector('input');
+    input.focus();
+    bar.querySelector('button[type=button]').addEventListener('click', () => bar.remove());
+    bar.addEventListener('submit', async event => {
+      event.preventDefault();
+      try {
+        await onSubmit(input.value.trim());
+        bar.remove();
+      } catch (err) { bar.remove(); onError(err); }
+    });
+  }
+
+  // collectVerdicts 读出判定表单。strict 时漏判一条必过条件就返回 null；
+  // 否则只收集已判定的条目（人工关口允许只判一部分）。
+  function collectVerdicts(form, prefix, partial = false) {
+    const results = [];
+    for (const row of form.querySelectorAll('[data-acceptance]')) {
+      const id = row.dataset.acceptance;
+      const picked = form.querySelector(`input[name="${prefix}${CSS.escape(id)}"]:checked`);
+      const required = row.querySelector('.req') !== null;
+      if (!picked) {
+        if (required && !partial) return null;
+        continue;
+      }
+      results.push({ acceptanceId: id, verdict: picked.value });
+    }
+    return results;
+  }
+
+  // ---------- 人工关口 ----------
+
+  async function viewGate() {
+    document.title = '人工关口 · LoopLite';
+    const { orders } = await api('GET', '/api/work-orders?status=in_review');
+    view.innerHTML = `<div class="view">
+      ${pageHead('人工关口', '等待人工验收的工单。点进去逐条判定，通过或驳回。')}
+      <div class="panel rows">
+        ${orders.length ? orders.map(orderRow).join('') :
+          `<div class="empty"><div class="big">没有待验收的工单</div>agent 提交验收后会出现在这里。</div>`}
+      </div>
+    </div>`;
+    bindOrderRows(view);
+  }
+
+  // ---------- 资源仓库 ----------
+
+  let resourceTab = '';
+
+  function probeBadge(resource) {
+    if (!resource.probeResult) return '';
+    const probe = resource.probeResult;
+    return probe.ok
+      ? `<span class="badge" data-tone="success">探测通过 · ${probe.toolCount || 0} 工具</span>`
+      : `<span class="badge" data-tone="error" title="${esc(probe.detail || '')}">探测失败</span>`;
+  }
+
+  async function viewResources() {
+    document.title = '资源仓库 · LoopLite';
+    const query = resourceTab ? `?type=${resourceTab}` : '';
+    const { resources } = await api('GET', `/api/resources${query}`);
+    view.innerHTML = `<div class="view">
+      ${pageHead('资源仓库', 'CLI 配置、Skills 与 MCP 服务定义：存储、版本化、随工单发放，平台从不安装或运行它们。',
+        `<button class="btn primary" id="resNew">${icon('plus', 15)} 发布资源</button>`)}
+      <div class="panel" id="resFormPanel" hidden>
+        <div class="panel-head">发布资源<span class="hint">同一 (类型, ID) 的每次发布都是新版本，只有一个 current</span></div>
+        <div class="panel-body"><form id="resForm">
+          <div class="form-grid">
+            <div class="field"><label for="rType">类型</label>
+              <select class="input" id="rType">
+                <option value="cli_config">CLI 配置</option><option value="skill">Skill</option><option value="mcp_server">MCP 服务</option>
+              </select></div>
+            <div class="field"><label for="rId">ID</label><input class="input mono" id="rId" required maxlength="64" placeholder="如 go-toolchain"></div>
+          </div>
+          <div class="field"><label for="rContent">内容（JSON）</label>
+            <textarea class="input mono" id="rContent" required style="min-height:140px" placeholder='{"url": "http://..."} 或配置片段 / 文件树'></textarea>
+            <div class="hint">MCP 服务定义带 url 时，发布前会真实探测一次握手与 tools/list。</div></div>
+          <p class="form-error" id="resError" role="alert"></p>
+          <div class="form-actions"><button class="btn" type="button" id="resCancel">取消</button>
+          <button class="btn primary" type="submit">发布</button></div>
+        </form></div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-rtab="" aria-selected="${resourceTab === ''}">全部</button>
+        ${Object.entries(RESOURCE_TYPES).map(([key, label]) =>
+          `<button role="tab" data-rtab="${key}" aria-selected="${resourceTab === key}">${label}</button>`).join('')}
+      </div>
+      <div class="cards">
+        ${resources.length ? resources.map(resource => `<div class="panel card" role="link" tabindex="0" data-open-resource="${esc(resource.type)}/${esc(resource.id)}">
+          <div class="top"><span class="name mono">${esc(resource.id)}</span>
+            <span class="badge" data-tone="accent">v${resource.version}</span></div>
+          <div class="sub" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span class="chip">${esc(RESOURCE_TYPES[resource.type] || resource.type)}</span>
+            ${probeBadge(resource)}
+            <span style="margin-left:auto">${fmtTime(resource.publishedAt)}</span>
+          </div>
+        </div>`).join('') :
+        `<div class="empty" style="grid-column:1/-1"><div class="big">仓库是空的</div>点右上角「发布资源」存入第一份定义。</div>`}
+      </div>
+    </div>`;
+    view.querySelectorAll('[data-rtab]').forEach(tab => tab.addEventListener('click', () => {
+      resourceTab = tab.dataset.rtab;
+      viewResources().catch(showError);
+    }));
+    view.querySelectorAll('[data-open-resource]').forEach(card => {
+      const open = () => { location.hash = `#/resources/${card.dataset.openResource}`; };
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+    });
+    const panel = document.getElementById('resFormPanel');
+    document.getElementById('resNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('resCancel').addEventListener('click', () => { panel.hidden = true; });
+    document.getElementById('resForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('resError');
+      errorLine.textContent = '';
+      let content;
+      try {
+        content = JSON.parse(document.getElementById('rContent').value);
+      } catch (_) {
+        errorLine.textContent = '内容不是合法的 JSON。';
+        return;
+      }
+      try {
+        await api('POST', '/api/resources', {
+          type: document.getElementById('rType').value,
+          id: document.getElementById('rId').value.trim(),
+          content,
+        });
+        panel.hidden = true;
+        viewResources().catch(showError);
+      } catch (err) { errorLine.textContent = err.message; }
+    });
+  }
+
+  async function viewResource(type, id) {
+    document.title = `${id} · 资源仓库 · LoopLite`;
+    const { resources: versions } = await api('GET', `/api/resources/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+    const current = versions[0];
+    view.innerHTML = `<div class="view">
+      ${pageHead(id, `${RESOURCE_TYPES[type] || type} · 共 ${versions.length} 个版本`,
+        `<a class="btn icon" href="#/resources" title="返回" aria-label="返回">${icon('back')}</a>`)}
+      <div class="detail-grid">
+        <div class="panel"><div class="panel-head">内容<span class="hint mono">v${current.version}${current.current ? ' · current' : ''}</span></div>
+          <div class="panel-body"><pre class="payload mono" id="resPayload"></pre></div></div>
+        <div class="panel"><div class="panel-head">版本</div><div class="panel-body">
+          ${versions.map(version => `<div class="accept-item">
+            <span class="name"><span class="mono">v${version.version}</span>
+              ${version.current ? '<span class="badge" data-tone="accent" style="margin-left:6px">current</span>' : ''}
+              <div class="hint" style="font-size:12px;color:var(--hui-text-3)">${fmtTime(version.publishedAt)}</div></span>
+            <button class="btn sm" data-version="${version.version}">查看</button>
+          </div>`).join('')}
+          ${current.probeResult ? `<div class="field" style="margin-top:10px"><label>探测结果</label>
+            <div class="${current.probeResult.ok ? 'alert-ok' : 'alert-error'}">${esc(current.probeResult.detail || (current.probeResult.ok ? '探测通过' : '探测失败'))}</div></div>` : ''}
+        </div></div>
+      </div>
+    </div>`;
+    const show = version => {
+      document.getElementById('resPayload').textContent = JSON.stringify(version.content ?? null, null, 2);
+    };
+    show(current);
+    view.querySelectorAll('[data-version]').forEach(button => button.addEventListener('click', () => {
+      const picked = versions.find(version => version.version === Number(button.dataset.version));
+      if (picked) show(picked);
+    }));
+  }
+
+  // ---------- API 令牌 ----------
+
+  async function viewTokens() {
+    document.title = 'API 令牌 · LoopLite';
+    const { tokens } = await api('GET', '/api/auth/tokens');
+    view.innerHTML = `<div class="view">
+      ${pageHead('API 令牌', '给 agent 的个人访问令牌。明文只在创建时显示一次。',
+        `<button class="btn primary" id="tokNew">${icon('plus', 15)} 新建令牌</button>`)}
+      <div class="panel" id="tokFormPanel" hidden><div class="panel-body">
+        <form id="tokForm" style="display:flex;gap:8px;align-items:flex-end">
+          <div class="field" style="flex:1;margin:0"><label for="tName">用途备注</label>
+            <input class="input" id="tName" maxlength="64" placeholder="如 ci-runner"></div>
+          <button class="btn primary" type="submit">创建</button>
+        </form>
+        <p class="form-error" id="tokError" role="alert"></p>
+        <div id="tokSecret"></div>
+      </div></div>
+      <div class="panel rows">
+        ${tokens.length ? tokens.map(token => `<div class="row" style="cursor:default">
+          <span class="title">${esc(token.name || '（无备注）')} <span class="mono" style="color:var(--hui-text-3);font-size:12px">${esc(token.prefix)}…</span></span>
+          ${token.revokedAt ? '<span class="badge" data-tone="muted">已吊销</span>' : '<span class="badge" data-tone="success">有效</span>'}
+          <span class="meta">创建于 ${fmtTime(token.createdAt)}</span>
+          ${token.revokedAt ? '' : `<button class="btn sm danger-outline" data-revoke="${esc(token.id)}">吊销</button>`}
+        </div>`).join('') :
+        `<div class="empty"><div class="big">还没有令牌</div>给 agent 发一个，它就能经 MCP 或 CLI 领活。</div>`}
+      </div>
+    </div>`;
+    const panel = document.getElementById('tokFormPanel');
+    document.getElementById('tokNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('tokForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('tokError');
+      errorLine.textContent = '';
+      try {
+        const minted = await api('POST', '/api/auth/tokens', { name: document.getElementById('tName').value.trim() });
+        document.getElementById('tokSecret').innerHTML = `<div class="secret-once">
+          <code>${esc(minted.plaintext)}</code>
+          <button class="btn sm" id="tokCopy">${icon('copy', 13)} 复制</button></div>
+          <p class="hint" style="margin-top:6px;font-size:12px;color:var(--hui-warn)">这串明文只显示这一次，请立即保存。</p>`;
+        document.getElementById('tokCopy').addEventListener('click', () =>
+          navigator.clipboard && navigator.clipboard.writeText(minted.plaintext));
+      } catch (err) { errorLine.textContent = err.message; }
+    });
+    view.querySelectorAll('[data-revoke]').forEach(button => button.addEventListener('click', async () => {
+      // 两步确认替代浏览器对话框：第一次点击变成确认态，再点一次才执行。
+      if (button.dataset.armed !== '1') {
+        button.dataset.armed = '1';
+        button.textContent = '确认吊销？';
+        setTimeout(() => { if (button.isConnected) { button.dataset.armed = ''; button.textContent = '吊销'; } }, 3000);
+        return;
+      }
+      try {
+        await api('DELETE', `/api/auth/tokens/${encodeURIComponent(button.dataset.revoke)}`);
+        viewTokens().catch(showError);
+      } catch (err) { showError(err); }
+    }));
+  }
+
+  // ---------- 启动 ----------
+
+  window.addEventListener('hashchange', route);
+  loadMe().then(route).catch(showError);
+})();
