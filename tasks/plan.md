@@ -445,7 +445,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 - `picker.go` —— 多站点切换器,与 repository_build.go 同源。
 - `devserver.go` —— 6 个导出符号的唯一调用方是 `internal/httpapi/browser_devserver.go`(A0 全删),留即死码;该文件同时携带 `"af_"` 品牌残留。
 - `web/previewui`(index.go / index_test.go / sites.css / theme.js)—— 唯一 import 方是 picker.go 与 repository_build.go;两文件删后 previewui 无消费者,属验收 4 的「空壳包」。
-  > **此项修正了 A0 留清单中的「previewui」**:原留清单写「web 除最小静态壳与 previewui 外全部」,在甲路线下 previewui 无消费者,故改为**删**。若监督判定多站点产出预览必须保留,此项回退,连同 picker.go 与 domain/repository_preview.go 一并保留 —— 但那需要「站点清单由工单声明」的新模型,属 A2 范围,不属 A0。
+  > **备查(监督已核,2026-12-05)**:previewui 引用链经复核为三方 —— `internal/httpapi/run_preview.go:11`(随 httpapi 整体删除)、`internal/preview/picker.go:9`、`internal/preview/repository_build.go:15`(按最小保留形态删除)。三者皆去,previewui 成为无引用方的包,犯验收 4「无空壳包」。**确认删,不回退**。若 A2 阶段确实需要多站点产出预览,前置条件是「**站点清单由工单声明**」的新模型,属 A2 范围,届时重建 previewui 即可 —— **不构成 A0 的保留理由**。
 
 **重键**(preview 挂到工单,不再挂 run):
 - `domain.RunPreview` → `domain.WorkOrderPreview`,主键 `run_id` → `work_order_id`。
@@ -525,6 +525,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
      - 不得有厂商默认配置文件(`.claude/settings.json`、`.codebuddy/*` 等)随包分发。
   4. 无空壳包、无残留 import、无孤儿依赖(`go mod tidy` 两次后 `git diff --exit-code go.mod go.sum` 为空)。
   5. **上游逐字代码清零(可判)**:基准 revision = 上游本地副本 HEAD `1c48c25293147337c9d8ff9ef1fd6b923140a810`,与导入 commit 的文件清单交集 3042 文件。以此基准比对最终树,报告「与上游逐字相同的文件数」「忽略模块改名后仍实质等同的文件数」,**目标均为 0**。任何非 0 的项须逐条列出 文件:行号 + 保留理由。该验收只针对工作树当前内容,不含 git 历史。
+     > **判读说明**:判读对象为 **A0 完成后的最终树**。第 5 条与 A.6.1/A.6.2 的保留清单不冲突 —— 保留清单里的文件按 A.6 逐字段重写后才纳入比对(实测:domain 保留清单的 5 个文件与上游 1c48c252 逐字节差异 0 行,而 A0 会重写它们:workflow.go 删 16 字段与整段 UnmarshalJSON、preview.go 删 PreviewBuild* 六字段、user.go 删厂商凭据、catalog.go 删 RunProjectID)。**比对方法必须先规范化行尾符**(上游 D:\codes\LoopForge 为 CRLF、looplite 为 LF,不规范化会把整个文件判为全替换 —— service.go 曾显示 1,781c1,781 的假阳性),**再还原** `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 两类改名,然后逐字节比对。**比对脚本须随证据包提交**,以便复现。
   6. **许可声明按 D33 处置**:`licenses/LoopForge-LICENSE` **保留**;根 `LICENSE` 保留不动;README License 段改写为准确表述(说明本项目由 LoopForge 派生并已重写,MIT 声明见 `licenses/LoopForge-LICENSE`);`THIRD_PARTY_NOTICES.md` 删掉指向树内不存在的 `local/.codebuddy|.claude|.codex|.cursor/skills/...` 的 Superpowers 条目,其余**实际存在**的第三方条目保留;A0 删除 `web/monaco`、`web/vscode-web`、`web/vendor` 时其随件许可声明一并清理,但最终树保留的 vendored 第三方件其 LICENSE 必须随件保留。
   7. 证据包如实标注「上游代码仍存在于公开历史,尚未清除」(历史重写见 Task A4,排在 A3 之后)。
   8. **保留闭包自洽(可判)**:对每个保留包,列出它的**直接内部依赖**,并逐个标注该依赖**是否也在保留清单内**;任何指向清单外的依赖 = 验收失败(除非该依赖在同一次 A0 中被重写或删除)。基线(A0 前实测,留作对照):
@@ -591,6 +592,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 **验收(可判)**:
 1. `git log --all --oneline` 的历史中不再有 `07bab9c` 的上游文件内容;用 `git rev-list --all --objects` 或逐对象检查确认上游导入文件不在任何历史 commit 中。
+   > **判读说明**:历史剔除的核对若用逐字节比对,同样须**先规范化行尾符**(上游 CRLF、looplite LF)并还原 `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 两类改名,否则会误判上游文件仍在历史中。比对脚本与 A0 验收第 5 条同一份,随证据包提交。
 2. 10 个自有 commit 仍在历史中,commit message 与改动统计与剔除前一致(基线:10 个 commit,净 +5888 / −34181)。
 3. `git ls-remote --heads origin` 显示强推已生效,远程 tip 与本地一致。
 4. 当前工作树内容与剔除前完全一致(`git status` 干净、`git diff` 为空、文件数与行数与 A3 结束时实测相同)。

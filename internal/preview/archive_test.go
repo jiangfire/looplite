@@ -56,7 +56,13 @@ func TestArchiveDirRejectsSymlinkAndMissingIndex(t *testing.T) {
 		t.Fatal("expected symlink rejection")
 	}
 	otherWorkspace := t.TempDir()
-	writePreviewFixture(t, otherWorkspace, "build/index.html", "<html>outside</html>")
+	otherBuild := filepath.Join(otherWorkspace, "build")
+	if err := os.MkdirAll(otherBuild, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(otherBuild, "index.html"), []byte("<html>outside</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(otherWorkspace, filepath.Join(workspace, "linked")); err != nil {
 		t.Fatal(err)
 	}
@@ -227,18 +233,18 @@ func TestRewriteJSRootURLsPrefixesQuotedAssets(t *testing.T) {
 
 func TestRewritePreviewHTMLFillsViewport(t *testing.T) {
 	got := string(rewritePreviewHTML([]byte(`<html><head></head><body>hi</body></html>`), "/preview/tok", "", true))
-	if !strings.Contains(got, `data-af-preview-viewport`) || !strings.Contains(got, "min-height:100%") {
+	if !strings.Contains(got, `data-looplite-preview-viewport`) || !strings.Contains(got, "min-height:100%") {
 		t.Fatalf("viewport css missing: %s", got)
 	}
 	again := string(rewritePreviewHTML([]byte(got), "/preview/tok", "", true))
-	if strings.Count(again, `data-af-preview-viewport`) != 1 {
+	if strings.Count(again, `data-looplite-preview-viewport`) != 1 {
 		t.Fatalf("viewport css should be idempotent: %s", again)
 	}
 }
 
 func TestRewritePreviewHTMLInjectsBackend(t *testing.T) {
 	got := string(rewritePreviewHTML([]byte(`<html><head></head><body>hi</body></html>`), "/preview/tok", "https://api.example.com/v1", true))
-	if !strings.Contains(got, `data-af-preview-backend`) || !strings.Contains(got, `window.__LOOPLITE_PREVIEW_BACKEND__="https://api.example.com/v1"`) {
+	if !strings.Contains(got, `data-looplite-preview-backend`) || !strings.Contains(got, `window.__LOOPLITE_PREVIEW_BACKEND__="https://api.example.com/v1"`) {
 		t.Fatalf("backend inject missing: %s", got)
 	}
 	if !strings.Contains(got, `window.fetch = function`) || !strings.Contains(got, `XMLHttpRequest.prototype.open`) || !strings.Contains(got, `navigator.sendBeacon`) {
@@ -247,11 +253,11 @@ func TestRewritePreviewHTMLInjectsBackend(t *testing.T) {
 	if !strings.Contains(got, `var prefix = "/preview/tok";`) {
 		t.Fatalf("preview prefix missing from intercept: %s", got)
 	}
-	if idx := strings.Index(got, `data-af-preview-backend`); idx < 0 || !strings.Contains(got[idx:], `function retarget`) {
+	if idx := strings.Index(got, `data-looplite-preview-backend`); idx < 0 || !strings.Contains(got[idx:], `function retarget`) {
 		t.Fatalf("intercept must retarget cross-origin requests: %s", got)
 	}
 	again := string(rewritePreviewHTML([]byte(got), "/preview/tok", "https://evil.example", true))
-	if strings.Count(again, `data-af-preview-backend`) != 1 {
+	if strings.Count(again, `data-looplite-preview-backend`) != 1 {
 		t.Fatalf("backend inject should be idempotent: %s", again)
 	}
 	plain := string(rewritePreviewHTML([]byte(`<html><head></head><body>hi</body></html>`), "/preview/tok", "", true))

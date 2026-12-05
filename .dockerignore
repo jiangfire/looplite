@@ -1,1 +1,20 @@
-[upstream content removed by the A4 history rewrite]
+# The build context only needs the sources that are compiled into the image.
+.git
+!.git/HEAD
+!.git/refs
+!.git/packed-refs
+.env*
+.local
+.data
+local
+node_modules
+**/node_modules
+bin
+looplite
+looplite.exe
+looplite-mcp
+looplite-mcp.exe
+*.log
+**/__pycache__
+**/.venv
+**/*.pyc

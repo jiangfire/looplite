@@ -2,58 +2,53 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-LoopLite is a self-hosted platform for delivering software with coding agents. You describe a requirement in chat; the platform runs the work in sandboxed workspaces, keeps a human approval gate where you want one, and records what happened. A delivery flow that works can be saved as a **LOOP** — a reusable workflow of agent, script and human-gate steps — so the next requirement goes through the same stages with the same checks.
-
-Coding-agent CLIs do the work (CodeBuddy, Codex, Claude Code, OpenCode, Cursor CLI, Antigravity, Kimi Code, Pi, DeepSeek Harness, ZCode); LoopLite provides the roles, sandboxes, approvals and run history around them, on your own infrastructure.
+LoopLite is a self-hosted **task dispatcher**. It keeps a requirement pool, a repository of resources that agents need, and a work-order state machine that agents claim, work through and hand back. The platform hands out work and records what came back. It never runs a CLI, never installs one and never executes a sandbox itself.
 
 ## How it works
 
-- **Chat with Main Bot.** Main Bot opens a conversation workspace (a Docker sandbox with your repositories checked out), delegates to project roles as subagents, and can open a PR/MR or merge into a shared branch.
-- **Run a LOOP.** The engine executes Agent, Script and Human-gate nodes in order inside their own sandbox. You approve at gates, send work back to an earlier step, or retry from any node. See [conditional routing and branch joins](docs/sop-conditional-routing.md).
-- **Requirements tie both paths together.** Work done in chat or by a LOOP links back to the requirement it came from and counts toward delivery and cost reports.
+- **Requirements become work orders.** A requirement enters the pool and becomes a work order with a flow template, an acceptance list and a claimable status.
+- **Resources are stored, not installed.** CLI configurations, skills and MCP server definitions live in the repository with their versions. The platform hands the pinned version to the agent that claims the work order; it never downloads, upgrades or runs it.
+- **Agents claim and report.** Claiming is a compare-and-swap, so exactly one agent gets a work order. The agent reports progress, uploads its output and self-assesses against the acceptance list.
+- **A human closes the loop.** A work order waits in review until a person judges every acceptance item. Only then does it close.
+- **Two exits, one contract.** MCP and CLI expose the same operation catalog, and both read the same OpenAPI document.
 
-## Quick start
+## Build and run
 
-You need Git and Docker. The installer checks Docker, Compose, Python 3 and curl and offers to install what is missing.
+The platform is a single Go binary and needs Go 1.26.11 or newer.
 
 ```bash
 git clone https://github.com/jiangfire/looplite.git
 cd looplite
-./start.sh
+go build -o bin/looplite ./cmd/looplite
+LOOPLITE_DB_DSN=./looplite.db ./bin/looplite
 ```
 
-`./start.sh` pulls the release image pinned in `compose.yaml` and starts the MySQL and platform services; it also installs the built-in sandboxes, starter LOOPs and a welcome project. No host Go or Node.js is required. Configure model API keys and Git hosting authorization after startup. Manage the service with `./start.sh logs`, `stop`, `restart`, `pull`, or build this checkout from source with `./start.sh dev`.
+The service listens on `0.0.0.0:8080` by default. Set `LOOPLITE_DB_DSN` to a SQLite file path, or to a MySQL DSN to run against MySQL. `make build`, `make test` and `make vet` cover the usual loop.
 
-The service listens on `0.0.0.0:8090` by default; the first account created becomes the administrator. For GitLab, Gitea, Gogs and other Git hosts, see [Git repositories over SSH](docs/deployment.md#git-repositories-over-ssh).
+### Settings
 
-### What you need
-
-| I want to… | You need |
+| Variable | What it does |
 | --- | --- |
-| Run the built-in script + approval demo | Nothing |
-| Chat with Main Bot, generate documents or a new project | An API key for the selected executor |
-| Change an existing repository and open a PR | Model credentials and a GitHub repository |
+| `LOOPLITE_DB_DSN` | Datastore: a SQLite file path, or a MySQL DSN |
+| `LOOPLITE_HTTP_PORT` | Port of the HTTP listener |
+| `LOOPLITE_SESSION_SECRET` | Secret that signs the browser session |
+| `LOOPLITE_CREDENTIAL_KEYS` | Keyring that seals the secrets the platform stores |
+| `LOOPLITE_PLATFORM_ADMINS` | Logins that always hold the platform-admin role |
+| `LOOPLITE_PREVIEW_*` | Policy of the preview service that serves a work order's output |
 
-## Features
+See [.env.example](.env.example) for the full list.
 
-| Area | What you get |
-| --- | --- |
-| Chat workbench | Main Bot with per-conversation executor, model and permission mode; `@` references to roles, skills, requirements, LOOPs and repositories |
-| Conversation workspaces | On-demand Docker sandboxes with project repositories checked out, and direct pause/resume/takeover of a running LOOP workspace |
-| LOOP designer | Visual canvas with Agent, Script, Human-gate, Sub-LOOP and Preview nodes, validation, version history and publishing |
-| Runs & approvals | Live node status, tool traces, worker logs, per-node artifacts, and a single review inbox for every waiting gate |
-| Insights & cost | Engineering metrics and token/cost accounting for LOOPs and conversations |
-| Execution environments | Platform workers, Docker sandboxes, or a connected local execution machine |
-| Team-ready | Password accounts, projects and members, light/dark themes, an OpenAPI-described HTTP and MCP API |
+## Status
+
+The tree is at the skeleton stage: the platform model, the repository, the preview service and the MCP and CLI exits are in place, and the work-order, workflow and resource-hub domains are being built. The plan that drives the work is in [tasks/plan.md](tasks/plan.md), and the running checklist in [tasks/todo.md](tasks/todo.md).
 
 ## Documentation
 
 | I want to… | Start here |
 | --- | --- |
-| Deploy and manage the platform | [Deployment](docs/deployment.md) |
-| Understand chat workspaces and scheduled tasks | [Conversation workspaces](docs/conversation-workspaces.md) |
-| Extend the platform or use the API | [Architecture](docs/architecture.md) · [API reference](docs/api/README.md) |
-| Contribute | [Contributing guide](CONTRIBUTING.md) · [Frontend design conventions](design.md) |
+| Understand the platform and the roadmap | [Plan](tasks/plan.md) · [Checklist](tasks/todo.md) |
+| Read the API contract | [OpenAPI contract](docs/api/openapi.yaml) |
+| Contribute | [Contributing guide](CONTRIBUTING.md) · [Repository rules](AGENTS.md) · [Frontend design conventions](design.md) |
 | Report a security issue | [Security policy](SECURITY.md) |
 
 ## License

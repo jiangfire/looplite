@@ -22,7 +22,7 @@ var (
 
 // OpenDownload converts the stored bundle to ZIP without rebuilding the site
 // or depending on its workspace. Close removes the temporary download file.
-func (s *Service) OpenDownload(ctx context.Context, p domain.RunPreview) (io.ReadSeekCloser, error) {
+func (s *Service) OpenDownload(ctx context.Context, p domain.WorkOrderPreview) (io.ReadSeekCloser, error) {
 	if p.Status == domain.PreviewExpired || p.Status == domain.PreviewDeleted || p.Status == domain.PreviewDeleting ||
 		(!p.ExpiresAt.IsZero() && !p.ExpiresAt.After(s.clock())) {
 		return nil, ErrPreviewExpired

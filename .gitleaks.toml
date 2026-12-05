@@ -1,1 +1,12 @@
-[upstream content removed by the A4 history rewrite]
+# Gitleaks configuration for the LoopLite repository.
+#
+# The default ruleset is used unchanged. This tree holds no recorded
+# SHA-256 manifests and no vendored third-party bundles, so no path is
+# excluded: every tracked file is scanned.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "No path exceptions. The repository contains neither recorded manifests nor vendored third-party distributions, so every file under version control is scanned."
+paths = []

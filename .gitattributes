@@ -1,1 +1,24 @@
-[upstream content removed by the A4 history rewrite]
+# Keep the sources in the repository as they are written: no whitespace
+# rewriting, no line-ending conversion on checkout.
+* text=auto eol=lf
+
+*.go text
+*.js text
+*.jsx text
+*.ts text
+*.tsx text
+*.css text
+*.html text
+*.md text
+*.yaml text
+*.yml text
+*.sql text
+*.sh text eol=lf
+
+*.png binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.zst binary
+*.tar binary

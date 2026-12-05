@@ -19,67 +19,71 @@ import (
 	"looplite/internal/testutil"
 )
 
-type cvSPreviewHost struct {
-	workspace string
-	facts     domain.RunnerWorkspaceFacts
-	factsOK   bool
-	queued    []domain.RunnerPreviewArchiveSpec
-	released  []string
-	cancelled []string
-	events    []string
-	queueErr  error
+// serviceCaseService builds a preview service on a throwaway database.
+func serviceCaseService(t *testing.T) (*Service, *repo.Store) {
+	t.Helper()
+	db, err := repo.OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	svc := NewService(db, nil, Config{
+		PublicScheme: "https", PublicHost: "preview.example",
+		MaxFiles: 20, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20,
+		DefaultRetention: time.Hour, UploadTimeout: time.Minute, SessionTTL: time.Minute,
+	})
+	return svc, db
 }
 
-type cvSErrorReader struct{}
-
-func (cvSErrorReader) Read([]byte) (int, error) { return 0, errors.New("read failure") }
-
-func (h *cvSPreviewHost) RunWorkspace(string) string { return h.workspace }
-func (h *cvSPreviewHost) RunWorkspaceFacts(string) (domain.RunnerWorkspaceFacts, bool) {
-	return h.facts, h.factsOK
-}
-
-func TestPreviewConfigParsing(t *testing.T) {
+// The policy is read from the environment, and every value that is out of
+// range falls back to the default.
+func TestPolicyAndEnvironmentHelpers(t *testing.T) {
 	for _, tc := range []struct {
 		raw    string
 		scheme string
 		host   string
 		ok     bool
 	}{
-		{"preview.example.com/path?q=1", "https", "preview.example.com", true},
-		{"http://localhost:8080/x", "http", "localhost:8080", true},
-		{"", "", "", false},
-		{"ftp://example.com", "", "", false},
-		{"https://user@example.com", "", "", false},
-		{"://bad", "", "", false},
+		{raw: "preview.example.com/path?q=1", scheme: "https", host: "preview.example.com", ok: true},
+		{raw: "http://localhost:8080/x", scheme: "http", host: "localhost:8080", ok: true},
+		{raw: "", scheme: "", host: "", ok: false},
+		{raw: "ftp://example.com", scheme: "", host: "", ok: false},
+		{raw: "https://user@example.com", scheme: "", host: "", ok: false},
+		{raw: "://bad", scheme: "", host: "", ok: false},
 	} {
 		scheme, host, ok := SplitPublicURL(tc.raw)
 		if scheme != tc.scheme || host != tc.host || ok != tc.ok {
 			t.Fatalf("SplitPublicURL(%q) = %q %q %v", tc.raw, scheme, host, ok)
 		}
 	}
+
 	t.Setenv("LOOPLITE_PREVIEW_PUBLIC_URL", "http://preview.example.test/base")
 	t.Setenv("LOOPLITE_PREVIEW_MAX_FILES", "123")
 	t.Setenv("LOOPLITE_PREVIEW_MAX_COMPRESSED", "456")
 	t.Setenv("LOOPLITE_PREVIEW_MAX_EXPANDED", "789")
 	t.Setenv("LOOPLITE_PREVIEW_TTL", "2h")
-	t.Setenv("LOOPLITE_PREVIEW_FINALIZE_TIMEOUT", "90")
 	t.Setenv("LOOPLITE_PREVIEW_SESSION_TTL", "bad")
 	cfg := LoadConfig()
 	if cfg.PublicScheme != "http" || cfg.PublicHost != "preview.example.test" ||
 		cfg.MaxFiles != 123 || cfg.MaxCompressed != 456 || cfg.MaxExpanded != 789 ||
-		cfg.DefaultRetention != 2*time.Hour || cfg.FinalizationTimeout != 90*time.Second ||
-		cfg.SessionTTL != DefaultSessionTTL {
+		cfg.DefaultRetention != 2*time.Hour || cfg.SessionTTL != DefaultSessionTTL {
 		t.Fatalf("config = %#v", cfg)
 	}
-	for _, key := range []string{"LOOPLITE_PREVIEW_MAX_FILES", "LOOPLITE_PREVIEW_MAX_COMPRESSED", "LOOPLITE_PREVIEW_MAX_EXPANDED", "LOOPLITE_PREVIEW_TTL"} {
+
+	for _, key := range []string{
+		"LOOPLITE_PREVIEW_MAX_FILES",
+		"LOOPLITE_PREVIEW_MAX_COMPRESSED",
+		"LOOPLITE_PREVIEW_MAX_EXPANDED",
+		"LOOPLITE_PREVIEW_TTL",
+	} {
 		t.Setenv(key, "-1")
 	}
 	cfg = LoadConfig()
 	if cfg.MaxFiles != DefaultMaxFiles || cfg.MaxCompressed != DefaultMaxCompressed ||
 		cfg.MaxExpanded != DefaultMaxExpanded || cfg.DefaultRetention != DefaultRetention {
-		t.Fatalf("invalid values not defaulted: %#v", cfg)
+		t.Fatalf("invalid values were not defaulted: %#v", cfg)
 	}
+
 	t.Setenv("LOOPLITE_PREVIEW_MAX_FILES", "999999")
 	t.Setenv("LOOPLITE_PREVIEW_MAX_COMPRESSED", "9999999999")
 	t.Setenv("LOOPLITE_PREVIEW_MAX_EXPANDED", "9999999999")
@@ -87,30 +91,33 @@ func TestPreviewConfigParsing(t *testing.T) {
 	cfg = LoadConfig()
 	if cfg.MaxFiles != DefaultMaxFiles || cfg.MaxCompressed != DefaultMaxCompressed ||
 		cfg.MaxExpanded != DefaultMaxExpanded || cfg.DefaultRetention != DefaultRetention {
-		t.Fatalf("oversized values not clamped: %#v", cfg)
+		t.Fatalf("oversized values were not clamped: %#v", cfg)
 	}
-	t.Setenv("CVS_INT", "")
-	if intFromEnv("CVS_INT", 7) != 7 || int64FromEnv("CVS_INT", 8) != 8 || durationFromEnv("CVS_INT", time.Second) != time.Second {
-		t.Fatal("empty helper defaults")
+
+	t.Setenv("SVC_CASE_INT", "")
+	if intFromEnv("SVC_CASE_INT", 7) != 7 || int64FromEnv("SVC_CASE_INT", 8) != 8 || durationFromEnv("SVC_CASE_INT", time.Second) != time.Second {
+		t.Fatal("the helpers did not fall back on an empty value")
 	}
-	t.Setenv("CVS_INT", "nonsense")
-	if intFromEnv("CVS_INT", 7) != 7 || int64FromEnv("CVS_INT", 8) != 8 {
-		t.Fatal("invalid helper defaults")
+	t.Setenv("SVC_CASE_INT", "nonsense")
+	if intFromEnv("SVC_CASE_INT", 7) != 7 || int64FromEnv("SVC_CASE_INT", 8) != 8 {
+		t.Fatal("the helpers did not fall back on a malformed value")
 	}
 	if validSessionToken(strings.Repeat("g", 32)) || validSessionToken(strings.Repeat("a", 31)) {
-		t.Fatal("invalid preview token accepted")
+		t.Fatal("a malformed access token was accepted")
 	}
 	for _, member := range []string{"", "/absolute", "../escape", "."} {
 		if _, err := SanitizeArchiveMember(member); err == nil {
-			t.Fatalf("archive member %q accepted", member)
+			t.Fatalf("the archive member %q was accepted", member)
 		}
 	}
 }
 
-func TestStrayPreviewNavigation(t *testing.T) {
-	svc, _ := cvSPreviewService(t)
+// A navigation that leaves the preview path is pulled back under it, but
+// only when the browser says the request comes from the page itself.
+func TestNavigationAwayFromThePreview(t *testing.T) {
+	svc, _ := serviceCaseService(t)
 	token := strings.Repeat("a", 32)
-	tests := []struct {
+	cases := []struct {
 		name, method, accept, mode, site, referer, host string
 		ok                                              bool
 	}{
@@ -122,373 +129,50 @@ func TestStrayPreviewNavigation(t *testing.T) {
 		{"wrong host", "GET", "text/html", "", "", "https://other.example/preview/" + token + "/", "another.example", false},
 		{"wrong path", "GET", "text/html", "", "", "https://preview.example/other", "preview.example", false},
 	}
-	for _, tc := range tests {
-		req := httptest.NewRequest(tc.method, "https://"+tc.host+"/login?q=1", nil)
-		req.Header.Set("Accept", tc.accept)
-		req.Header.Set("Sec-Fetch-Mode", tc.mode)
-		req.Header.Set("Sec-Fetch-Site", tc.site)
-		req.Header.Set("Referer", tc.referer)
-		target, ok := svc.StrayNavigationTarget(req)
-		if ok != tc.ok || (ok && !strings.Contains(target, "/login?q=1")) {
-			t.Fatalf("%s = %q %v", tc.name, target, ok)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, "https://"+tc.host+"/login?q=1", nil)
+			req.Header.Set("Accept", tc.accept)
+			req.Header.Set("Sec-Fetch-Mode", tc.mode)
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+			req.Header.Set("Referer", tc.referer)
+			target, ok := svc.StrayNavigationTarget(req)
+			if ok != tc.ok || (ok && !strings.Contains(target, "/login?q=1")) {
+				t.Fatalf("%s = %q %v", tc.name, target, ok)
+			}
+		})
 	}
-	if got := injectPreviewViewport(`<html data-af-preview-viewport></html>`); !strings.Contains(got, `data-af-preview-viewport`) {
-		t.Fatal("existing viewport marker lost")
+}
+
+// Every injector puts its tag into the head and leaves a page that already
+// carries the tag alone.
+func TestPageInjectors(t *testing.T) {
+	if got := injectPreviewViewport(`<html ` + viewportMarker + `></html>`); !strings.Contains(got, viewportMarker) {
+		t.Fatal("the existing viewport marker was lost")
 	}
 	if got := injectPreviewViewport(`<body>x</body>`); !strings.HasPrefix(got, `<style`) {
-		t.Fatal("viewport fallback not prepended")
+		t.Fatal("the viewport style has no fallback")
 	}
-	if got := injectPreviewBackend(`<html><head lang="en"></head></html>`, "/preview/x", "https://api.example"); !strings.Contains(got, `data-af-preview-backend`) {
-		t.Fatal("backend not injected into attributed head")
+	if got := injectPreviewBackend(`<html><head lang="en"></head></html>`, "/preview/x", "https://api.example"); !strings.Contains(got, backendMarker) {
+		t.Fatal("the backend script was not injected into an attributed head")
 	}
 	if got := injectPreviewBackend(`<body>x</body>`, "/preview/x", "https://api.example"); !strings.HasPrefix(got, `<script`) {
-		t.Fatal("backend fallback not prepended")
+		t.Fatal("the backend script has no fallback")
 	}
 	if got := injectPreviewHistory(`<body>x</body>`, "/preview/x", false); !strings.HasPrefix(got, `<script`) {
-		t.Fatal("history fallback not prepended")
+		t.Fatal("the history shim has no fallback")
 	}
-	if got := injectPreviewHistory(`<html data-af-preview-history></html>`, "/preview/x", false); !strings.Contains(got, `data-af-preview-history`) {
-		t.Fatal("existing history marker lost")
+	if got := injectPreviewHistory(`<html `+historyMarker+`></html>`, "/preview/x", false); !strings.Contains(got, historyMarker) {
+		t.Fatal("the existing history marker was lost")
 	}
 	if got := rewriteRootRelativeRefs("unchanged", ""); got != "unchanged" {
-		t.Fatal("empty prefix rewrote refs")
-	}
-}
-func (h *cvSPreviewHost) QueuePreviewArchive(_ domain.Run, spec domain.RunnerPreviewArchiveSpec) error {
-	h.queued = append(h.queued, spec)
-	return h.queueErr
-}
-func (h *cvSPreviewHost) CancelPreviewArchive(runID string) { h.cancelled = append(h.cancelled, runID) }
-func (h *cvSPreviewHost) ReleaseWorkspace(runID string)     { h.released = append(h.released, runID) }
-func (h *cvSPreviewHost) AppendRunEvent(_ string, typ, _ string) {
-	h.events = append(h.events, typ)
-}
-
-func cvSPreviewService(t *testing.T) (*Service, *repo.Store) {
-	t.Helper()
-	st, err := repo.OpenTest()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(st.Close)
-	svc := NewService(st, nil, Config{
-		PublicScheme: "https", PublicHost: "preview.example",
-		MaxFiles: 20, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20,
-		DefaultRetention: time.Hour, FinalizationTimeout: time.Minute, SessionTTL: time.Minute,
-	})
-	return svc, st
-}
-
-func TestPreviewAcceptUploadBranches(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	workspace := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(workspace, "dist"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "dist", "index.html"), []byte("<html>upload</html>"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var archive bytes.Buffer
-	if _, err := ArchiveDir(workspace, "dist", "index.html", svc.limits(), &archive); err != nil {
-		t.Fatal(err)
-	}
-	run := domain.Run{ID: "run-upload", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static"}}}
-	if err := st.PutRun(run); err != nil {
-		t.Fatal(err)
-	}
-	token := "upload-token"
-	preview := domain.RunPreview{
-		ID: "preview-upload", RunID: run.ID, Status: domain.PreviewArchiving, Kind: domain.PreviewKindStatic,
-		EntryFile: "index.html", OwnerRunnerID: "runner", UploadTokenHash: hashToken(token),
-		UploadMaxBytes: 1 << 20, UploadExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(), UpdatedAt: time.Now(),
-	}
-	if err := st.PutPreview(preview); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.AcceptUpload(context.Background(), preview.ID, "runner", token, bytes.NewReader(archive.Bytes())); err != nil {
-		t.Fatal(err)
-	}
-	if got, _ := st.Preview(preview.ID); got.Status != domain.PreviewReady {
-		t.Fatalf("uploaded preview = %#v", got)
-	}
-	if err := svc.AcceptUpload(context.Background(), "missing", "runner", token, bytes.NewReader(nil)); err == nil {
-		t.Fatal("missing preview upload accepted")
-	}
-	for i, mutate := range []func(*domain.RunPreview){
-		func(p *domain.RunPreview) { p.OwnerRunnerID = "other" },
-		func(p *domain.RunPreview) { p.UploadTokenHash = hashToken("other") },
-		func(p *domain.RunPreview) { p.UploadExpiresAt = time.Now().Add(-time.Hour) },
-		func(p *domain.RunPreview) { p.Status = domain.PreviewFailed },
-	} {
-		p := preview
-		p.ID = "invalid-" + string(rune('a'+i))
-		p.RunID = p.ID
-		mutate(&p)
-		if err := st.PutPreview(p); err != nil {
-			t.Fatal(err)
-		}
-		if err := svc.AcceptUpload(context.Background(), p.ID, "runner", token, bytes.NewReader(nil)); err == nil {
-			t.Fatalf("invalid upload accepted: %#v", p)
-		}
-	}
-	limited := preview
-	limited.ID, limited.RunID, limited.Status, limited.UploadMaxBytes = "limited-upload", "limited-upload", domain.PreviewPending, 1
-	if err := st.PutPreview(limited); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.AcceptUpload(context.Background(), limited.ID, "runner", token, strings.NewReader("too large")); !errors.Is(err, ErrLimitExceeded) {
-		t.Fatalf("oversized upload = %v", err)
+		t.Fatal("an empty prefix rewrote the references")
 	}
 }
 
-func TestPreviewHostFinalizationBranches(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	host := &cvSPreviewHost{factsOK: true}
-	svc.SetHost(host)
-	invalid := domain.Run{ID: "invalid-run", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "../bad"}}}
-	if svc.BeginFinalization(invalid) {
-		t.Fatal("invalid preview held workspace")
-	}
-	if got, ok := st.PreviewByRun(invalid.ID); !ok || got.Status != domain.PreviewFailed {
-		t.Fatalf("invalid preview = %#v, %v", got, ok)
-	}
-
-	skipped := domain.Run{ID: "skip-run", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "dist"}}}
-	if err := st.PutRun(skipped); err != nil {
-		t.Fatal(err)
-	}
-	if svc.BeginFinalization(skipped) {
-		t.Fatal("non-frontend preview held workspace")
-	}
-	if got, _ := st.PreviewByRun(skipped.ID); got.Status != domain.PreviewSkipped {
-		t.Fatalf("skipped preview = %#v", got)
-	}
-
-	runner := domain.Run{
-		ID: "runner-build", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "dist"}},
-		ExecutionContext: domain.TelemetryContext{ExecutionMode: domain.ExecutionModeRunner, ExecutionRunnerID: "runner-1"},
-	}
-	if err := st.PutRun(runner); err != nil {
-		t.Fatal(err)
-	}
-	if !svc.ArchiveBuiltPreview(runner) || len(host.queued) != 1 || host.queued[0].UploadToken == "" {
-		t.Fatalf("runner queue = %#v", host.queued)
-	}
-	pending, _ := st.PreviewByRun(runner.ID)
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{RunID: runner.ID, Action: domain.RunnerTaskActionArchivePreview, Status: "failed", Error: "archive failed"})
-	if got, _ := st.Preview(pending.ID); got.Status != domain.PreviewFailed {
-		t.Fatalf("failed task preview = %#v", got)
-	}
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{Action: "other"})
-}
-
-func TestPreviewBuildReplacement(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	host := &cvSPreviewHost{}
-	svc.SetHost(host)
-	run := domain.Run{
-		ID: "cvs-replace", ExecutionContext: domain.TelemetryContext{ExecutionMode: domain.ExecutionModeRunner, ExecutionRunnerID: "runner"},
-		WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "dist", IndexFile: "index.html"}},
-	}
-	if err := st.PutRun(run); err != nil {
-		t.Fatal(err)
-	}
-	existing := domain.RunPreview{
-		ID: repo.NewPreviewID(run.ID), RunID: run.ID, Status: domain.PreviewReady, Kind: domain.PreviewKindStatic,
-		StorageKey: "old-key", ContentSHA256: "old", CompressedSize: 9, ExpandedSize: 10, FileCount: 2,
-		UploadTokenHash: "old-token", CreatedAt: time.Now().Add(-time.Hour), UpdatedAt: time.Now().Add(-time.Hour),
-	}
-	if err := st.PutPreview(existing); err != nil {
-		t.Fatal(err)
-	}
-	if svc.BeginFinalization(run) {
-		t.Fatal("ordinary finalization replaced ready preview")
-	}
-	if !svc.ArchiveBuiltPreview(run) {
-		t.Fatal("build replacement was not queued")
-	}
-	got, _ := st.Preview(existing.ID)
-	if got.Status != domain.PreviewArchiving || got.StorageKey != "" || got.ContentSHA256 != "" ||
-		got.CompressedSize != 0 || got.FileCount != 0 || got.UploadTokenHash == "" || len(host.queued) != 1 {
-		t.Fatalf("replacement = %#v, queued=%#v", got, host.queued)
-	}
-	skippedRun := run
-	skippedRun.ID = "cvs-replace-skipped"
-	if err := st.PutRun(skippedRun); err != nil {
-		t.Fatal(err)
-	}
-	skipped := existing
-	skipped.ID, skipped.RunID, skipped.Status, skipped.StorageKey = repo.NewPreviewID(skippedRun.ID), skippedRun.ID, domain.PreviewSkipped, ""
-	if err := st.PutPreview(skipped); err != nil {
-		t.Fatal(err)
-	}
-	if svc.BeginFinalization(skippedRun) || !svc.ArchiveBuiltPreview(skippedRun) {
-		t.Fatal("skipped replacement branches")
-	}
-}
-
-func TestPreviewFrontendDetectionBranches(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	workspace := t.TempDir()
-	run := domain.Run{ID: "detect", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, SourcePath: "dist", IndexFile: "index.html"}}}
-	if svc.shouldSkipNonFrontend(run, "") != false || !svc.shouldSkipNonFrontend(run, workspace) {
-		t.Fatal("non-frontend detection")
-	}
-	if err := os.MkdirAll(filepath.Join(workspace, "dist"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "dist", "index.html"), []byte("ok"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if svc.shouldSkipNonFrontend(run, workspace) || !previewEntryExists(workspace, run.WorkflowSnapshot.Preview) {
-		t.Fatal("preview entry not detected")
-	}
-	if previewEntryExists("", run.WorkflowSnapshot.Preview) || previewEntryExists(workspace, nil) {
-		t.Fatal("invalid preview entry detected")
-	}
-	host := &cvSPreviewHost{}
-	svc.SetHost(host)
-	if !svc.skipIfNonFrontend(run, t.TempDir(), ErrMissingIndex) || len(host.released) != 1 {
-		t.Fatal("missing non-frontend index was not skipped")
-	}
-	if svc.skipIfNonFrontend(run, workspace, errors.New("other")) {
-		t.Fatal("unrelated archive error skipped preview")
-	}
-	if _, ok := st.PreviewByRun(run.ID); !ok {
-		t.Fatal("skip did not persist preview")
-	}
-}
-
-func TestPreviewReconcileTimeoutAndRunnerBranches(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	now := time.Now().UTC()
-	svc.now = func() time.Time { return now }
-	missing := domain.RunPreview{ID: "reconcile-missing", RunID: "missing-run", Status: domain.PreviewPending, CreatedAt: now}
-	if err := st.PutPreview(missing); err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileOne(missing, now)
-	if got, _ := st.Preview(missing.ID); got.Status != domain.PreviewFailed {
-		t.Fatalf("missing-run preview = %#v", got)
-	}
-	run := domain.Run{ID: "reconcile-run", ExecutionContext: domain.TelemetryContext{ExecutionMode: domain.ExecutionModeRunner}}
-	if err := st.PutRun(run); err != nil {
-		t.Fatal(err)
-	}
-	timedOut := domain.RunPreview{ID: "reconcile-timeout", RunID: run.ID, Status: domain.PreviewPending, CreatedAt: now.Add(-2 * time.Hour)}
-	if err := st.PutPreview(timedOut); err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileOne(timedOut, now)
-	if got, _ := st.Preview(timedOut.ID); got.Status != domain.PreviewFailed {
-		t.Fatalf("timed out preview = %#v", got)
-	}
-	runnerRun := domain.Run{ID: "reconcile-runner", ExecutionContext: domain.TelemetryContext{ExecutionMode: domain.ExecutionModeRunner}}
-	if err := st.PutRun(runnerRun); err != nil {
-		t.Fatal(err)
-	}
-	runnerPreview := domain.RunPreview{ID: "reconcile-runner-preview", RunID: runnerRun.ID, Status: domain.PreviewArchiving, OwnerRunnerID: "runner", CreatedAt: now}
-	if err := st.PutPreview(runnerPreview); err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileOne(runnerPreview, now)
-	if got, _ := st.Preview(runnerPreview.ID); got.Status != domain.PreviewArchiving {
-		t.Fatalf("runner preview changed = %#v", got)
-	}
-	localRun := domain.Run{ID: "reconcile-local"}
-	if err := st.PutRun(localRun); err != nil {
-		t.Fatal(err)
-	}
-	localPreview := domain.RunPreview{ID: "reconcile-local-preview", RunID: localRun.ID, Status: domain.PreviewPending, CreatedAt: now, SourcePath: "dist", EntryFile: "index.html"}
-	if err := st.PutPreview(localPreview); err != nil {
-		t.Fatal(err)
-	}
-	svc.reconcileOne(localPreview, now)
-	if got, _ := st.Preview(localPreview.ID); got.Status != domain.PreviewPending {
-		t.Fatalf("nil-host preview changed = %#v", got)
-	}
-	badHost := &cvSPreviewHost{}
-	svc.SetHost(badHost)
-	svc.reconcileOne(localPreview, now)
-	if got, _ := st.Preview(localPreview.ID); got.Status != domain.PreviewFailed {
-		t.Fatalf("missing-workspace preview = %#v", got)
-	}
-	ready := runnerPreview
-	ready.ID, ready.RunID, ready.Status, ready.StorageKey = "task-ready", "task-ready-run", domain.PreviewReady, "blob"
-	if err := st.PutRun(domain.Run{ID: ready.RunID}); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.PutPreview(ready); err != nil {
-		t.Fatal(err)
-	}
-	host := &cvSPreviewHost{}
-	svc.SetHost(host)
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{RunID: "missing", Action: "other"})
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{RunID: "missing", Action: domain.RunnerTaskActionArchivePreview})
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{RunID: runnerPreview.RunID, Action: domain.RunnerTaskActionArchivePreview, Status: domain.RunnerTaskSuccess})
-	svc.OnArchiveTaskCompleted(domain.RunnerTask{RunID: ready.RunID, Action: domain.RunnerTaskActionArchivePreview, Status: domain.RunnerTaskSuccess})
-	if len(host.released) != 1 {
-		t.Fatalf("ready release = %#v", host.released)
-	}
-}
-
-func TestPreviewArchiveAndServe(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	workspace := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(workspace, "dist", "assets"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "dist", "index.html"), []byte(`<html><head></head><body><script src="/assets/app.js"></script></body></html>`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(workspace, "dist", "assets", "app.js"), []byte(`console.log("/assets/x.png")`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	run := domain.Run{ID: "run-serve", WorkflowSnapshot: domain.WorkflowDefinition{Preview: &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "dist", IndexFile: "index.html", SPAFallback: true}}}
-	if err := st.PutRun(run); err != nil {
-		t.Fatal(err)
-	}
-	preview := domain.RunPreview{ID: "preview-serve", RunID: run.ID, Kind: domain.PreviewKindStatic, Status: domain.PreviewPending, SourcePath: "dist", EntryFile: "index.html", SPAFallback: true, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	if err := st.PutPreview(preview); err != nil {
-		t.Fatal(err)
-	}
-	svc.cfg.FinalizationTimeout = 0
-	if err := svc.ArchiveLocal(context.Background(), run, preview, workspace); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.ArchiveLocal(context.Background(), run, preview, workspace); !errors.Is(err, ErrPreviewBusy) {
-		t.Fatalf("repeat archive = %v", err)
-	}
-	ready, _ := st.Preview(preview.ID)
-	svc.Skip(run, "must not replace ready")
-	if preserved, _ := st.Preview(preview.ID); preserved.Status != domain.PreviewReady {
-		t.Fatalf("ready preview was skipped: %#v", preserved)
-	}
-	_, publicURL, err := svc.CreateSession(ready, httptest.NewRequest("GET", "https://preview.example/", nil), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := strings.TrimSuffix(strings.TrimPrefix(publicURL, "https://preview.example/preview/"), "/")
-	for _, target := range []string{"/preview/" + token + "/", "/preview/" + token + "/assets/app.js", "/preview/" + token + "/missing-route"} {
-		req := httptest.NewRequest("GET", "https://preview.example"+target, nil)
-		req.Header.Set("Accept", "text/html")
-		rr := httptest.NewRecorder()
-		svc.ServeHTTP(rr, req)
-		if rr.Code != 200 {
-			t.Fatalf("%s status = %d: %s", target, rr.Code, rr.Body.String())
-		}
-	}
-	req := httptest.NewRequest("GET", "https://preview.example/preview/"+token, nil)
-	rr := httptest.NewRecorder()
-	svc.ServeHTTP(rr, req)
-	if rr.Code != 302 {
-		t.Fatalf("redirect status = %d", rr.Code)
-	}
-}
-
-func TestArchiveRejectionMatrix(t *testing.T) {
-	testutil.RequireSymlink(t)
+// The archive refuses every source that could reach outside the bundle or
+// that breaks one of the limits.
+func TestArchiveRefusesUnsafeSources(t *testing.T) {
 	workspace := t.TempDir()
 	dist := filepath.Join(workspace, "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
@@ -506,40 +190,78 @@ func TestArchiveRejectionMatrix(t *testing.T) {
 		name, source, entry string
 		limits              Limits
 	}{
-		{"bad source", "../dist", "index.html", limits},
-		{"bad index", "dist", "../index.html", limits},
+		{"source outside the workspace", "../dist", "index.html", limits},
+		{"entry outside the workspace", "dist", "../index.html", limits},
 		{"missing source", "missing", "index.html", limits},
-		{"not directory", "dist/index.html", "index.html", limits},
-		{"missing index", "dist", "missing.html", limits},
-		{"file count", "dist", "index.html", Limits{MaxFiles: 1, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20}},
-		{"expanded", "dist", "index.html", Limits{MaxFiles: 10, MaxCompressed: 1 << 20, MaxExpanded: 1}},
-		{"compressed", "dist", "index.html", Limits{MaxFiles: 10, MaxCompressed: 1, MaxExpanded: 1 << 20}},
+		{"source is a file", "dist/index.html", "index.html", limits},
+		{"missing entry", "dist", "missing.html", limits},
+		{"too many files", "dist", "index.html", Limits{MaxFiles: 1, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20}},
+		{"expanded size", "dist", "index.html", Limits{MaxFiles: 10, MaxCompressed: 1 << 20, MaxExpanded: 1}},
+		{"compressed size", "dist", "index.html", Limits{MaxFiles: 10, MaxCompressed: 1, MaxExpanded: 1 << 20}},
 	} {
 		if _, err := ArchiveDir(workspace, tc.source, tc.entry, tc.limits, &bytes.Buffer{}); err == nil {
-			t.Fatalf("%s accepted", tc.name)
+			t.Fatalf("the archive accepted %s", tc.name)
 		}
+	}
+	counter := &countWriter{w: &bytes.Buffer{}, limit: 2}
+	if _, err := counter.Write([]byte("abc")); !errors.Is(err, ErrLimitExceeded) {
+		t.Fatalf("counter = %v", err)
+	}
+}
+
+// A symlink inside the bundle could point anywhere, so the archive refuses
+// it instead of following it.
+func TestArchiveRefusesSymlinks(t *testing.T) {
+	testutil.RequireSymlink(t)
+	workspace := t.TempDir()
+	dist := filepath.Join(workspace, "dist")
+	if err := os.MkdirAll(dist, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Symlink("index.html", filepath.Join(dist, "link")); err != nil {
 		t.Fatal(err)
 	}
+	limits := Limits{MaxFiles: 10, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20}
 	if _, err := ArchiveDir(workspace, "dist", "index.html", limits, &bytes.Buffer{}); !errors.Is(err, ErrUnsupportedEntry) {
 		t.Fatalf("symlink = %v", err)
 	}
-	if err := os.Remove(filepath.Join(dist, "link")); err != nil {
+}
+
+// A hard link inside the bundle would give the same bytes two names, so it
+// is refused like a symlink. Windows cannot tell a hard link from a plain
+// file, so the check is skipped there.
+func TestArchiveRefusesHardLinks(t *testing.T) {
+	workspace := t.TempDir()
+	dist := filepath.Join(workspace, "dist")
+	if err := os.MkdirAll(dist, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Link(index, filepath.Join(dist, "hard")); err != nil {
+	index := filepath.Join(dist, "index.html")
+	if err := os.WriteFile(index, []byte("0123456789"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	hard := filepath.Join(dist, "hard")
+	if err := os.Link(index, hard); err != nil {
+		t.Skipf("hard links are not available here: %v", err)
+	}
+	info, err := os.Lstat(hard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fileIsHardLinked(info) {
+		t.Skip("this platform cannot detect hard links")
+	}
+	limits := Limits{MaxFiles: 10, MaxCompressed: 1 << 20, MaxExpanded: 1 << 20}
 	if _, err := ArchiveDir(workspace, "dist", "index.html", limits, &bytes.Buffer{}); !errors.Is(err, ErrUnsupportedEntry) {
-		t.Fatalf("hardlink = %v", err)
-	}
-	counter := &countWriter{w: &bytes.Buffer{}, limit: 2}
-	if _, err := counter.Write([]byte("abc")); !errors.Is(err, ErrLimitExceeded) {
-		t.Fatalf("count writer = %v", err)
+		t.Fatalf("hard link = %v", err)
 	}
 }
 
+// The archive reader accepts a well formed bundle and refuses everything
+// else.
 func TestTarInspectionAndExtractionMatrix(t *testing.T) {
 	makeBundle := func(headers []*tar.Header, bodies [][]byte) []byte {
 		var out bytes.Buffer
@@ -598,14 +320,14 @@ func TestTarInspectionAndExtractionMatrix(t *testing.T) {
 		}
 	}
 	if _, err := InspectTarZst(strings.NewReader("bad"), "index.html", limits); err == nil {
-		t.Fatal("malformed archive accepted")
+		t.Fatal("a malformed archive was accepted")
 	}
 	if _, err := InspectTarZst(bytes.NewReader(valid), "missing", limits); !errors.Is(err, ErrMissingIndex) {
-		t.Fatalf("missing index = %v", err)
+		t.Fatalf("missing entry = %v", err)
 	}
 	oneByte := Limits{MaxFiles: 1, MaxCompressed: 1, MaxExpanded: 1}
 	if _, err := InspectTarZst(bytes.NewReader(valid), "index.html", oneByte); err == nil {
-		t.Fatal("limited archive accepted")
+		t.Fatal("a bundle that breaks the limits was accepted")
 	}
 	if err := ExtractTarZst(bytes.NewReader(valid), filepath.Join(t.TempDir(), "limited"), oneByte); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("limited extract = %v", err)
@@ -614,23 +336,23 @@ func TestTarInspectionAndExtractionMatrix(t *testing.T) {
 		t.Fatalf("limited member = %v", err)
 	}
 	if err := ExtractTarZst(strings.NewReader("bad"), filepath.Join(t.TempDir(), "bad"), limits); err == nil {
-		t.Fatal("malformed extract accepted")
+		t.Fatal("a malformed archive was extracted")
 	}
 	if _, err := ReadTarZstMember(strings.NewReader("bad"), "index.html", limits); err == nil {
-		t.Fatal("malformed member accepted")
+		t.Fatal("a malformed archive was read")
 	}
 	if err := writeDownloadZIP(context.Background(), bytes.NewReader(valid), "missing.html", limits, &bytes.Buffer{}); !errors.Is(err, ErrMissingIndex) {
-		t.Fatalf("download missing index = %v", err)
+		t.Fatalf("download without the entry = %v", err)
 	}
 	if err := writeDownloadZIP(context.Background(), bytes.NewReader(special), "link", limits, &bytes.Buffer{}); !errors.Is(err, ErrUnsupportedEntry) {
-		t.Fatalf("download special = %v", err)
+		t.Fatalf("download of a special entry = %v", err)
 	}
 	duplicate := makeBundle(
 		[]*tar.Header{{Name: "index.html", Typeflag: tar.TypeReg, Size: 1}, {Name: "index.html", Typeflag: tar.TypeReg, Size: 1}},
 		[][]byte{[]byte("a"), []byte("b")},
 	)
 	if err := writeDownloadZIP(context.Background(), bytes.NewReader(duplicate), "index.html", limits, &bytes.Buffer{}); err == nil {
-		t.Fatal("duplicate download member accepted")
+		t.Fatal("a duplicated member was downloaded")
 	}
 	if err := writeDownloadZIP(context.Background(), bytes.NewReader(valid), "index.html", Limits{MaxFiles: 1, MaxExpanded: 1}, &bytes.Buffer{}); !errors.Is(err, ErrLimitExceeded) {
 		t.Fatalf("limited download = %v", err)
@@ -638,29 +360,31 @@ func TestTarInspectionAndExtractionMatrix(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := writeDownloadZIP(canceled, bytes.NewReader(valid), "index.html", limits, &bytes.Buffer{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("download cancellation = %v", err)
+		t.Fatalf("cancelled download = %v", err)
 	}
 }
 
-func TestDBStoreValidation(t *testing.T) {
-	_, st := cvSPreviewService(t)
-	store := NewDBStore(st)
+// The blob store checks the length, the digest and the context before it
+// writes anything.
+func TestBlobStoreChecksItsInput(t *testing.T) {
+	_, db := serviceCaseService(t)
+	store := NewDBStore(db)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := store.Put(ctx, "x", strings.NewReader("x"), 1, ""); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled put = %v", err)
+		t.Fatalf("cancelled put = %v", err)
 	}
 	if err := store.Put(context.Background(), "x", strings.NewReader("x"), 2, ""); err == nil {
-		t.Fatal("size mismatch accepted")
+		t.Fatal("a bundle of the wrong length was accepted")
 	}
-	if err := store.Put(context.Background(), "x", cvSErrorReader{}, 0, ""); err == nil {
-		t.Fatal("reader failure accepted")
+	if err := store.Put(context.Background(), "x", brokenReader{}, 0, ""); err == nil {
+		t.Fatal("a failing reader was accepted")
 	}
-	if _, err := containsAny(cvSErrorReader{}, [][]byte{[]byte("needle")}); err == nil {
-		t.Fatal("containsAny reader failure accepted")
+	if _, err := containsAny(brokenReader{}, [][]byte{[]byte("needle")}); err == nil {
+		t.Fatal("a failing reader was scanned")
 	}
 	if err := store.Put(context.Background(), "x", strings.NewReader("x"), 1, strings.Repeat("0", 64)); err == nil {
-		t.Fatal("hash mismatch accepted")
+		t.Fatal("a bundle of the wrong digest was accepted")
 	}
 	if err := store.Put(context.Background(), "", strings.NewReader("blob"), 0, ""); err != nil {
 		t.Fatal(err)
@@ -669,69 +393,157 @@ func TestDBStoreValidation(t *testing.T) {
 		t.Fatalf("missing blob = %v", err)
 	}
 	if _, _, err := store.Open(ctx, "missing"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled open = %v", err)
+		t.Fatalf("cancelled open = %v", err)
 	}
 	if err := store.Delete(ctx, "missing"); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled delete = %v", err)
+		t.Fatalf("cancelled delete = %v", err)
 	}
 	if err := store.Delete(context.Background(), "missing"); err != nil {
-		t.Fatalf("delete missing = %v", err)
+		t.Fatalf("delete of a missing blob = %v", err)
 	}
 }
 
-func TestPreviewServiceLifecycle(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	svc.now = func() time.Time { return now }
-	run := domain.Run{
-		ID: "run-cvs", Status: "succeeded",
-		WorkflowSnapshot: domain.WorkflowDefinition{ProjectID: "p", Preview: &domain.PreviewContract{
-			Enabled: true, Kind: "static", SourcePath: "dist", IndexFile: "index.html",
-		}},
+// brokenReader always fails.
+type brokenReader struct{}
+
+func (brokenReader) Read([]byte) (int, error) { return 0, errors.New("read failure") }
+
+// The upload token is issued with the preview and replaced when a new upload
+// starts. An upload that is already running keeps its token.
+func TestUploadTokenIsIssuedAndReplaced(t *testing.T) {
+	svc, db := serviceCaseService(t)
+	order := domain.WorkOrder{ID: "order-token", ProjectID: "project-token"}
+	contract := &domain.PreviewContract{Enabled: true, Kind: "static", SourcePath: "dist", IndexFile: "index.html"}
+
+	preview, token, err := svc.BeginUpload(order, contract)
+	if err != nil || token == "" {
+		t.Fatalf("BeginUpload = %v, %q", err, token)
 	}
-	if err := st.PutRun(run); err != nil {
+	if preview.Status != domain.PreviewPending || preview.WorkOrderID != order.ID {
+		t.Fatalf("preview = %+v", preview)
+	}
+
+	_, second, err := svc.BeginUpload(order, contract)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !svc.BeginFinalization(run) {
-		t.Fatal("finalization did not hold")
+	if second == "" || second == token {
+		t.Fatalf("the second upload reused the first token %q", token)
 	}
-	preview, ok := st.PreviewByRun(run.ID)
-	if !ok || preview.Status != domain.PreviewPending {
-		t.Fatalf("preview = %#v", preview)
+	stored, ok := db.Preview(preview.ID)
+	if !ok || stored.UploadTokenHash != hashToken(second) {
+		t.Fatalf("the stored token does not match the newest one: %+v", stored)
 	}
-	if !svc.BeginFinalization(run) {
-		t.Fatal("pending preview lost hold")
+
+	archiving := stored
+	archiving.Status = domain.PreviewArchiving
+	if err := db.PutPreview(archiving); err != nil {
+		t.Fatal(err)
+	}
+	busy, busyToken, err := svc.BeginUpload(order, contract)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if busyToken != "" {
+		t.Fatalf("a running upload handed out a second token %q", busyToken)
+	}
+	if busy.Status != domain.PreviewArchiving {
+		t.Fatalf("a running upload was reset: %+v", busy)
+	}
+}
+
+// A preview that is ready stays ready: a failure or a skip must not take it
+// away from the reviewer.
+func TestReadyPreviewSurvivesFailureAndSkip(t *testing.T) {
+	svc, db := serviceCaseService(t)
+	order := domain.WorkOrder{ID: "order-ready", ProjectID: "project-ready"}
+	preview := domain.WorkOrderPreview{
+		ID:          domain.PreviewID(order.ID),
+		WorkOrderID: order.ID,
+		Kind:        domain.PreviewKindStatic,
+		Status:      domain.PreviewReady,
+		StorageKey:  "key",
+		EntryFile:   "index.html",
+		CreatedAt:   time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
+	}
+	if err := db.PutPreview(preview); err != nil {
+		t.Fatal(err)
+	}
+	svc.Fail(preview, errors.New("stale archiver"))
+	svc.Skip(order, "must not replace a ready preview")
+
+	got, ok := db.Preview(preview.ID)
+	if !ok || got.Status != domain.PreviewReady {
+		t.Fatalf("the ready preview changed: %+v", got)
+	}
+}
+
+// A failure of an open preview is recorded, and the message is cut to the
+// length the row can hold.
+func TestFailureIsRecordedAndClipped(t *testing.T) {
+	svc, db := serviceCaseService(t)
+	preview := domain.WorkOrderPreview{
+		ID:          "preview-failed",
+		WorkOrderID: "order-failed",
+		Kind:        domain.PreviewKindStatic,
+		Status:      domain.PreviewPending,
+		EntryFile:   "index.html",
+		CreatedAt:   time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
+	}
+	if err := db.PutPreview(preview); err != nil {
+		t.Fatal(err)
 	}
 	svc.Fail(preview, errors.New(strings.Repeat("x", 900)))
-	preview, _ = st.Preview(preview.ID)
-	if preview.Status != domain.PreviewFailed || len(preview.ErrorText) != 800 {
-		t.Fatalf("failed preview = %#v", preview)
+	got, ok := db.Preview(preview.ID)
+	if !ok || got.Status != domain.PreviewFailed || len(got.ErrorText) != 800 {
+		t.Fatalf("failed preview = %+v", got)
 	}
-	svc.Fail(preview, nil)
-	svc.Fail(preview, ErrPreviewBusy)
-	svc.Skip(run, "")
+	// A second failure does not change a preview that is no longer open.
+	svc.Fail(got, errors.New("later"))
+	again, _ := db.Preview(preview.ID)
+	if again.Status != domain.PreviewFailed || again.ErrorText != got.ErrorText {
+		t.Fatalf("the failure was recorded twice: %+v", again)
+	}
 }
 
-func TestPreviewSessionsAndDelete(t *testing.T) {
-	svc, st := cvSPreviewService(t)
-	run := domain.Run{ID: "run-session"}
-	if err := st.PutRun(run); err != nil {
-		t.Fatal(err)
+// A preview that is skipped keeps the reason it was skipped for.
+func TestSkippedPreviewKeepsItsReason(t *testing.T) {
+	svc, db := serviceCaseService(t)
+	order := domain.WorkOrder{ID: "order-skip", ProjectID: "project-skip"}
+	svc.Skip(order, "")
+	got, ok := db.Preview(domain.PreviewID(order.ID))
+	if !ok || got.Status != domain.PreviewSkipped {
+		t.Fatalf("skipped preview = %+v", got)
 	}
-	preview := domain.RunPreview{
-		ID: "preview-session", RunID: run.ID, Kind: domain.PreviewKindStatic,
-		Status: domain.PreviewReady, StorageKey: "blob", BackendURL: "https://api.example/default",
-		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	if got.ErrorText == "" {
+		t.Fatal("the reason of the skip was not recorded")
 	}
-	if err := st.PutPreview(preview); err != nil {
+}
+
+// An access grant opens the preview at its own address and can be revoked.
+func TestSessionsAndDelete(t *testing.T) {
+	svc, db := serviceCaseService(t)
+	preview := domain.WorkOrderPreview{
+		ID:          "preview-session",
+		WorkOrderID: "order-session",
+		Kind:        domain.PreviewKindStatic,
+		Status:      domain.PreviewReady,
+		StorageKey:  "blob",
+		BackendURL:  "https://api.example/default",
+		CreatedAt:   time.Now().UTC(),
+		UpdatedAt:   time.Now().UTC(),
+	}
+	if err := db.PutPreview(preview); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("GET", "http://internal/x", nil)
-	if _, _, err := svc.CreateSession(domain.RunPreview{Status: domain.PreviewPending}, req, ""); err == nil {
-		t.Fatal("pending preview session created")
+	if _, _, err := svc.CreateSession(domain.WorkOrderPreview{Status: domain.PreviewPending}, req, ""); err == nil {
+		t.Fatal("a session for a preview that is not ready was created")
 	}
 	if _, _, err := svc.CreateSession(preview, req, "://bad"); err == nil {
-		t.Fatal("invalid backend session created")
+		t.Fatal("a session with a broken backend was created")
 	}
 	req.Header.Set("X-Forwarded-Proto", "https, http")
 	session, publicURL, err := svc.CreateSession(preview, req, "")
@@ -740,117 +552,137 @@ func TestPreviewSessionsAndDelete(t *testing.T) {
 	}
 	token := strings.TrimSuffix(strings.TrimPrefix(publicURL, "https://preview.example/preview/"), "/")
 	if _, got, ok := svc.LookupSession(token); !ok || got.ID != preview.ID {
-		t.Fatalf("lookup = %#v, %v", got, ok)
+		t.Fatalf("lookup = %+v, %v", got, ok)
 	}
 	svc.RenewSession(session)
+
 	if _, err := svc.SetPreviewBackend(preview.ID, "https://other.example/path#frag"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetPreviewBackend(preview.ID, ""); err != nil {
-		t.Fatalf("clear backend = %v", err)
+		t.Fatalf("clearing the backend failed: %v", err)
 	}
 	if _, err := svc.SetPreviewBackend("missing", ""); !errors.Is(err, ErrPreviewNotFound) {
-		t.Fatalf("missing backend = %v", err)
+		t.Fatalf("a missing preview = %v", err)
 	}
 	if _, err := svc.SetPreviewBackend(preview.ID, "ftp://bad.example"); err == nil {
-		t.Fatal("invalid preview backend accepted")
+		t.Fatal("an invalid backend was accepted")
 	}
 	if _, _, ok := svc.LookupSession("not-a-token"); ok {
-		t.Fatal("invalid session token accepted")
+		t.Fatal("a made up token was accepted")
 	}
-	expiredSession, expiredURL, err := svc.CreateSession(preview, req, "")
+
+	expired, expiredURL, err := svc.CreateSession(preview, req, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB.Model(&domain.PreviewSession{}).Where("id = ?", expiredSession.ID).Update("expires_at", time.Now().Add(-time.Hour)).Error; err != nil {
+	if err := db.DB.Model(&domain.PreviewSession{}).Where("id = ?", expired.ID).
+		Update("expires_at", time.Now().Add(-time.Hour)).Error; err != nil {
 		t.Fatal(err)
 	}
 	expiredToken := strings.TrimSuffix(strings.TrimPrefix(expiredURL, "https://preview.example/preview/"), "/")
 	if _, _, ok := svc.LookupSession(expiredToken); ok {
-		t.Fatal("expired session live")
+		t.Fatal("an expired session was still live")
 	}
+
 	expiredPreview := preview
 	expiredPreview.ExpiresAt = time.Now().Add(-time.Minute)
 	if _, err := svc.OpenDownload(context.Background(), expiredPreview); !errors.Is(err, ErrPreviewExpired) {
-		t.Fatalf("expired download = %v", err)
+		t.Fatalf("download of an expired preview = %v", err)
 	}
-	downloadCtx, downloadCancel := context.WithCancel(context.Background())
-	downloadCancel()
-	if _, err := svc.OpenDownload(downloadCtx, preview); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled download = %v", err)
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := svc.OpenDownload(canceled, preview); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled download = %v", err)
 	}
+
 	if err := svc.RevokeSession(session.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := svc.LookupSession(token); ok {
-		t.Fatal("revoked session live")
+		t.Fatal("a revoked session was still live")
 	}
-	host := &cvSPreviewHost{}
-	svc.SetHost(host)
-	if err := svc.DeleteForRun(run.ID); err != nil {
+
+	if err := svc.DeleteForWorkOrder(preview.WorkOrderID); err != nil {
 		t.Fatal(err)
 	}
-	if len(host.cancelled) != 1 {
-		t.Fatalf("delete cancellation = %#v", host.cancelled)
+	if _, ok := db.Preview(preview.ID); ok {
+		t.Fatal("the preview was not deleted")
 	}
-	if err := svc.DeleteForRun("missing"); err != nil {
-		t.Fatal(err)
+	if err := svc.DeleteForWorkOrder("missing"); err != nil {
+		t.Fatalf("deleting a missing preview = %v", err)
 	}
 }
 
-func TestPreviewReconcileAndHelpers(t *testing.T) {
-	var nilService *Service
-	if nilService.BeginFinalization(domain.Run{}) || nilService.Config() != (Config{}) {
-		t.Fatal("nil preview service")
-	}
-	svc, st := cvSPreviewService(t)
-	svc.now = nil
-	if svc.clock().IsZero() {
-		t.Fatal("default clock")
-	}
-	if svc.BeginFinalization(domain.Run{ID: "no-contract"}) {
-		t.Fatal("run without static contract finalized")
-	}
-	fallback := NewService(st, nil, Config{})
-	if got := fallback.PublicURL(strings.Repeat("a", 32), nil); !strings.HasPrefix(got, "https://127.0.0.1/") {
-		t.Fatalf("fallback public URL = %q", got)
-	}
+// A preview whose retention ran out is expired and its bundle is dropped.
+func TestReconcileExpiresOldPreviews(t *testing.T) {
+	svc, db := serviceCaseService(t)
 	now := time.Now().UTC()
 	svc.now = func() time.Time { return now }
-	missing := domain.RunPreview{ID: "missing-run", RunID: "none", Status: domain.PreviewPending, CreatedAt: now}
-	if err := st.PutPreview(missing); err != nil {
+	expired := domain.WorkOrderPreview{
+		ID:          "preview-expired",
+		WorkOrderID: "order-expired",
+		Kind:        domain.PreviewKindStatic,
+		Status:      domain.PreviewReady,
+		StorageKey:  "key",
+		EntryFile:   "index.html",
+		ExpiresAt:   now.Add(-time.Minute),
+		CreatedAt:   now.Add(-time.Hour),
+		UpdatedAt:   now.Add(-time.Hour),
+	}
+	if err := db.PutPreview(expired); err != nil {
 		t.Fatal(err)
 	}
-	run := domain.Run{ID: "expired-run"}
-	if err := st.PutRun(run); err != nil {
+	alive := domain.WorkOrderPreview{
+		ID:          "preview-alive",
+		WorkOrderID: "order-alive",
+		Kind:        domain.PreviewKindStatic,
+		Status:      domain.PreviewReady,
+		StorageKey:  "key",
+		EntryFile:   "index.html",
+		ExpiresAt:   now.Add(time.Hour),
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := db.PutPreview(alive); err != nil {
 		t.Fatal(err)
 	}
-	expired := domain.RunPreview{ID: "expired-preview", RunID: run.ID, Status: domain.PreviewReady, StorageKey: "key", ExpiresAt: now.Add(-time.Minute), CreatedAt: now.Add(-time.Hour)}
-	if err := st.PutPreview(expired); err != nil {
-		t.Fatal(err)
-	}
+
 	svc.Reconcile()
-	if got, _ := st.Preview(missing.ID); got.Status != domain.PreviewFailed {
-		t.Fatalf("missing run reconcile = %#v", got)
+	got, ok := db.Preview(expired.ID)
+	if !ok || got.Status != domain.PreviewExpired || got.StorageKey != "" {
+		t.Fatalf("the expired preview = %+v", got)
 	}
-	if got, _ := st.Preview(expired.ID); got.Status != domain.PreviewExpired {
-		t.Fatalf("expired reconcile = %#v", got)
+	if kept, ok := db.Preview(alive.ID); !ok || kept.Status != domain.PreviewReady {
+		t.Fatalf("the live preview changed: %+v", kept)
 	}
-	if svc.Config().MaxFiles != 20 || svc.clock().IsZero() {
-		t.Fatal("service config/clock")
+}
+
+// The service answers for itself even when it was never built.
+func TestServiceHelpers(t *testing.T) {
+	var missing *Service
+	if missing.Enabled() {
+		t.Fatal("a service that was never built reported itself as enabled")
 	}
-	var nilSvc *Service
-	if nilSvc.Config() != (Config{}) {
-		t.Fatal("nil config")
+	if missing.Config() != (Config{}) {
+		t.Fatal("a service that was never built returned a policy")
 	}
-	plain, hash, err := newOpaqueToken()
-	if err != nil || !tokenHashEqual(plain, hash) || tokenHashEqual("other", hash) {
-		t.Fatal("token helpers")
+	svc, db := serviceCaseService(t)
+	svc.now = nil
+	if svc.clock().IsZero() {
+		t.Fatal("the default clock returned nothing")
+	}
+	fallback := NewService(db, nil, Config{})
+	if got := fallback.PublicURL(strings.Repeat("a", 32), nil); !strings.HasPrefix(got, "https://127.0.0.1/") {
+		t.Fatalf("the fallback address = %q", got)
 	}
 	req := httptest.NewRequest("GET", "http://host.example/x", nil)
 	req.Host = "host.example"
-	other := NewService(st, nil, Config{})
-	if got := other.PublicURL("t", req); got != "http://host.example/preview/t/" {
-		t.Fatalf("public URL = %q", got)
+	if got := fallback.PublicURL("t", req); got != "http://host.example/preview/t/" {
+		t.Fatalf("the address = %q", got)
+	}
+	plain, hash, err := newOpaqueToken()
+	if err != nil || !tokenHashEqual(plain, hash) || tokenHashEqual("other", hash) {
+		t.Fatal("the token helpers do not agree")
 	}
 }

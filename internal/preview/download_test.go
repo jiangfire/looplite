@@ -116,7 +116,7 @@ func TestDownloadClosesTemporaryFileAndHonorsCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := domain.RunPreview{ID: "download", RunID: "download", Status: domain.PreviewReady, StorageKey: result.StorageKey, EntryFile: "index.html"}
+	p := domain.WorkOrderPreview{ID: "download", WorkOrderID: "download", Status: domain.PreviewReady, StorageKey: result.StorageKey, EntryFile: "index.html"}
 	if err := store.PutPreview(p); err != nil {
 		t.Fatal(err)
 	}

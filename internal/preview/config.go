@@ -9,45 +9,44 @@ import (
 )
 
 const (
-	DefaultMaxFiles       = 20_000
-	DefaultMaxCompressed  = 100 << 20
-	DefaultMaxExpanded    = 500 << 20
-	HardMaxFiles          = 50_000
-	HardMaxCompressed     = 500 << 20
-	HardMaxExpanded       = 2 << 30
-	DefaultRetention      = 30 * 24 * time.Hour
-	MaxRetention          = 30 * 24 * time.Hour
-	DefaultFinalizeAfter  = 15 * time.Minute
-	DefaultSessionTTL     = 30 * time.Minute
-	DefaultIdleGCInterval = time.Minute
+	DefaultMaxFiles      = 20_000
+	DefaultMaxCompressed = 100 << 20
+	DefaultMaxExpanded   = 500 << 20
+	HardMaxFiles         = 50_000
+	HardMaxCompressed    = 500 << 20
+	HardMaxExpanded      = 2 << 30
+	DefaultRetention     = 30 * 24 * time.Hour
+	MaxRetention         = 30 * 24 * time.Hour
+	DefaultUploadTimeout = 30 * time.Minute
+	DefaultSessionTTL    = 30 * time.Minute
 )
 
 // Config is the control-plane preview policy. Defaults are conservative and
 // every field is overridable; the UI must not hard-code TTLs or size caps.
 type Config struct {
-	PublicHost          string
-	PublicScheme        string
-	PublicURL           string
-	FrameAncestors      string
-	MaxFiles            int
-	MaxCompressed       int64
-	MaxExpanded         int64
-	DefaultRetention    time.Duration
-	FinalizationTimeout time.Duration
-	SessionTTL          time.Duration
+	PublicHost       string
+	PublicScheme     string
+	PublicURL        string
+	FrameAncestors   string
+	MaxFiles         int
+	MaxCompressed    int64
+	MaxExpanded      int64
+	DefaultRetention time.Duration
+	UploadTimeout    time.Duration
+	SessionTTL       time.Duration
 }
 
 func LoadConfig() Config {
 	cfg := Config{
-		PublicScheme:        strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_PUBLIC_SCHEME")),
-		PublicURL:           strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_PUBLIC_URL")),
-		FrameAncestors:      strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_FRAME_ANCESTORS")),
-		MaxFiles:            intFromEnv("LOOPLITE_PREVIEW_MAX_FILES", DefaultMaxFiles),
-		MaxCompressed:       int64FromEnv("LOOPLITE_PREVIEW_MAX_COMPRESSED", DefaultMaxCompressed),
-		MaxExpanded:         int64FromEnv("LOOPLITE_PREVIEW_MAX_EXPANDED", DefaultMaxExpanded),
-		DefaultRetention:    durationFromEnv("LOOPLITE_PREVIEW_TTL", DefaultRetention),
-		FinalizationTimeout: durationFromEnv("LOOPLITE_PREVIEW_FINALIZE_TIMEOUT", DefaultFinalizeAfter),
-		SessionTTL:          durationFromEnv("LOOPLITE_PREVIEW_SESSION_TTL", DefaultSessionTTL),
+		PublicScheme:     strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_PUBLIC_SCHEME")),
+		PublicURL:        strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_PUBLIC_URL")),
+		FrameAncestors:   strings.TrimSpace(os.Getenv("LOOPLITE_PREVIEW_FRAME_ANCESTORS")),
+		MaxFiles:         intFromEnv("LOOPLITE_PREVIEW_MAX_FILES", DefaultMaxFiles),
+		MaxCompressed:    int64FromEnv("LOOPLITE_PREVIEW_MAX_COMPRESSED", DefaultMaxCompressed),
+		MaxExpanded:      int64FromEnv("LOOPLITE_PREVIEW_MAX_EXPANDED", DefaultMaxExpanded),
+		DefaultRetention: durationFromEnv("LOOPLITE_PREVIEW_TTL", DefaultRetention),
+		UploadTimeout:    durationFromEnv("LOOPLITE_PREVIEW_UPLOAD_TIMEOUT", DefaultUploadTimeout),
+		SessionTTL:       durationFromEnv("LOOPLITE_PREVIEW_SESSION_TTL", DefaultSessionTTL),
 	}
 	if cfg.DefaultRetention <= 0 || cfg.DefaultRetention > MaxRetention {
 		cfg.DefaultRetention = DefaultRetention

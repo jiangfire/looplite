@@ -73,6 +73,13 @@ func SessionSecret() string {
 	return processSecret
 }
 
+// SessionSecretIsPinned reports whether the session secret survives a
+// restart. Without a pinned secret every process start invalidates the
+// browser sessions of the previous run.
+func SessionSecretIsPinned() bool {
+	return strings.TrimSpace(os.Getenv("LOOPLITE_SESSION_SECRET")) != ""
+}
+
 var processSecret = func() string {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err == nil {

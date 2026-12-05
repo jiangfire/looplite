@@ -1,1 +1,10 @@
-[upstream content removed by the A4 history rewrite]
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="LoopLite">
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#3730a3"/>
+  <g fill="#ffffff">
+    <rect x="13" y="17" width="22" height="6" rx="3"/>
+    <rect x="13" y="29" width="22" height="6" rx="3" opacity="0.72"/>
+    <rect x="13" y="41" width="22" height="6" rx="3" opacity="0.44"/>
+  </g>
+  <circle cx="46" cy="32" r="8" fill="#fbbf24"/>
+  <path d="M42.6 32.2 45 34.6 49.4 29.6" fill="none" stroke="#3730a3" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

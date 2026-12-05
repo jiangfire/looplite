@@ -1,18 +1,16 @@
-// Apply the language before paint; boot-theme.js owns the theme.
-// i18n.js replaces this. Boot must still render if that script fails to load.
-window.lfT = window.lfT || ((zh) => zh);
+// Sets the interface language before the first paint.
+//
+// The shell reads one key: looplite.theme.v3 holds "en" for the English
+// interface and anything else keeps the Chinese one. boot-theme.js owns the
+// theme; this file only decides the language.
 (() => {
-  const root = document.documentElement;
   let lang = 'zh';
   try {
-    lang = localStorage.getItem('looplite.lang') === 'en' ? 'en' : 'zh';
-  } catch (_) { /* Restricted storage still permits the default interface. */ }
+    lang = localStorage.getItem('looplite.theme.v3') === 'en' ? 'en' : 'zh';
+  } catch (_) {
+    // A blocked store still permits the default language.
+  }
+  const root = document.documentElement;
   root.dataset.lang = lang;
   root.lang = lang === 'en' ? 'en' : 'zh-CN';
-  try {
-    if (sessionStorage.getItem('looplite.lang.motion') === 'in') {
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) sessionStorage.removeItem('looplite.lang.motion');
-      else root.classList.add('lang-enter');
-    }
-  } catch (_) { /* Enter animation is optional when storage is blocked. */ }
 })();
