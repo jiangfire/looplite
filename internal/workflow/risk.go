@@ -18,9 +18,11 @@ import (
 	"looplite/internal/domain"
 )
 
-// The rule identifiers a verdict reports in HitRules. The five HIGH_* rules
-// are the high-risk catalog of A8; anything the whitelist does not cover
-// lands on HIGH_UNCLASSIFIED. The four LOW_* rules are the whitelist.
+// The rule identifiers a verdict reports in HitRules. HIGH_GATES through
+// HIGH_SCOPE are the five high-risk rules of the A8 catalog; the whitelist
+// covers four LOW_* rules and everything else lands on HIGH_UNCLASSIFIED —
+// TEMPLATE, NODE_SET, CONTRACT and UNCLASSIFIED are how that catch-all
+// names its channels, so the ledger can say exactly what changed.
 const (
 	HIGH_SCOPE        = "HIGH_SCOPE"        // 适用范围: project, lane, category, sharing, tags, description
 	HIGH_TEMPLATE     = "HIGH_TEMPLATE"     // the diff spans two different template ids

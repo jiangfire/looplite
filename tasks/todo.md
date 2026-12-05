@@ -66,11 +66,11 @@
 
 ## Phase A3: 自优化闭环
 
-- [ ] Task A3: internal/llm 最小客户端 + workflow_template_proposals 留痕 + ClassifyRisk 规则引擎 + 离线评估 + 自动生效与回滚
-  - [ ] 低风险白名单 4 条 / 高风险 5 条,判定为纯函数
-  - [ ] 硬约束:样本门槛(20 单中至少 15 个完整)、观察期(10 单或 14 天)+劣化自动回滚、频率上限(每 7 天 1 次)、留痕含判定规则命中项
-  - [ ] 劣化判定:节点耗时中位数 +30%(样本≥8)/退回率 +10pt/验收不通过率 +10pt
-  - 验收:低风险自动生效走通;高风险未确认不得生效;劣化触发自动回滚且记录可查;ClassifyRisk 单测覆盖 9 条规则且不依赖 llm
+- [x] Task A3: internal/llm 最小客户端 + workflow_template_proposals 留痕 + ClassifyRisk 规则引擎 + 离线评估 + 自动生效与回滚——证据包 `tasks/evidence/A3-evidence.md`(2026-12-05)
+  - [x] 低风险白名单 4 条 / 高风险 5 条,判定为纯函数——`internal/workflow/risk.go` `ClassifyRisk`(12 个测试函数,规格 5 高 + 4 低各一条专测,另有 CONTRACT/NODE_SET/TEMPLATE/NO_CHANGE 守卫;不 import llm,grep=0)(2026-12-05)
+  - [x] 硬约束:样本门槛(20 单中至少 15 个完整)、观察期(10 单或 14 天)+劣化自动回滚、频率上限(每 7 天 1 次)、留痕含判定规则命中项——`internal/repo/flow_proposals.go`(常量 SampleWindow/SampleRequired/ObservationOrders/ObservationWindow/AutoEffectCooldown;生效事务内重查冷却;回滚 = current 指针移动 + rollback 记录落 proposals 表)(2026-12-05)
+  - [x] 劣化判定:节点耗时中位数 +30%(样本≥8)/退回率 +10pt/验收不通过率 +10pt——`internal/workflow/metrics.go`(D25 口径:工单事件 + acceptance_results 派生,无指标表);调度器 tick 收口观察期(`cmd/looplite/scheduler.go`)(2026-12-05)
+  - 验收:低风险自动生效走通;高风险未确认不得生效;劣化触发自动回滚且记录可查;ClassifyRisk 单测覆盖 9 条规则且不依赖 llm——HTTP 端到端 `internal/httpapi/flow_proposals_test.go`(503/403/样本不足/自动生效/新工单领新版本/冷却期/账本/已判定 409/回滚/前移后 409)+ repo 四测(劣化回滚/健康收口/人工路径/窗口等待);前端「模板优化」视图 + 契约 24 端点(2026-12-05)
 
 ## Task A4: 剔除上游代码历史,重写 git 历史
 

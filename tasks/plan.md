@@ -320,6 +320,8 @@ GET    /api/flow-templates              模板目录(只读,current 版本号 + 
 GET    /api/workflow-template-proposals          列模板变更建议(A3)
 GET    /api/workflow-template-proposals/:id      读一条建议(含依据指标快照、判定规则命中项)
 PUT    /api/workflow-template-proposals/:id      人工裁决:采纳|否决 + 裁决意见(A3,仅高风险建议需走)
+POST   /api/workflow-template-proposals          创建建议:平台起草 + 评级入账(A3,规格五修正案)
+POST   /api/workflow-template-proposals/:id/rollback  人工回滚到建议基线版本(A3,规格五修正案)
 ```
 
 **A3 生效路径**:高风险建议只能经 `PUT /api/workflow-template-proposals/:id` 人工裁决后生效;低风险建议由规则引擎(`ClassifyRisk`,纯函数)判定后**自动生效**并落「自动生效」状态,LLM 客户端本身不写任何模板版本。
@@ -604,7 +606,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Phase A3:自优化闭环
 
-- [ ] **Task A3: 流程自优化闭环(接入大模型;低风险自动生效 + 高风险人工确认)**
+- [x] **Task A3: 流程自优化闭环(接入大模型;低风险自动生效 + 高风险人工确认)**——证据包 `tasks/evidence/A3-evidence.md`(2026-12-05)
   按 A8 全文执行。核心:`internal/llm` 最小客户端(仅两用途)、`ClassifyRisk(old,new)` 纯函数规则引擎(低风险白名单 4 条 / 高风险 5 条)、`workflow_template_proposals` 留痕(状态区分「自动生效」与「人工确认」,记判定规则命中项)、配套硬约束(样本门槛 20 单中至少 15 个完整 / 观察期 10 单或 14 天取先到 + 劣化自动回滚 / 每模板每 7 天 1 次 / 留痕)、劣化判定(节点耗时中位数 +30% 且样本 ≥8 / 退回率 +10pp / 验收不通过率 +10pp)、离线评估闸门、指标底座走工单事件(D25)。
   **验收(可判,四条)**:①低风险改动 → 规则判定为低风险 → 自动生效 → 新版本 → 新工单领到新版本;②高风险改动 → 规则判定为高风险 → 未确认不得生效,人工确认后才生效;③自动生效后劣化 → 自动回滚到上一版本,回滚记录可查;④`ClassifyRisk` 纯函数单测覆盖 5 类高风险 + 4 类低风险(共 9 条规则),单测不依赖 llm 包。
   规模:L
