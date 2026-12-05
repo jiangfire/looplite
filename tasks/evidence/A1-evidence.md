@@ -13,8 +13,8 @@
 | 文档同步提交 | `568bd82` — `docs(A1): plan.md 与 todo.md 的 A1/A2 卡补齐裁决要求,两处一致` |
 | A1 代码提交 | `9f55165` — `feat(A1): 骨架自洽——migrations 装配、SQLite 工单模型落地、config 单进程收敛、auth/credcrypt/fslock/apperr/cronexpr 接通` |
 | 提交前 tip | `b194e00a589b204e09a1a5b1fb057619dda05333` |
-| origin tip(推送后) | 见本节末「推送」行 |
-| 推送 | 本证据包提交后一次普通 push(非强推),A4 仍独占历史重写与强推 |
+| origin tip(推送后) | `5ab2269c9d3afcd73cd320ed314890817b693ae9`,与本地 `main` 一致 |
+| 推送 | **已推送**:`b194e00..5ab2269` 一次普通 push(快进,非强推)。A4 仍独占历史重写与强推 |
 | A1 diff 规模 | `9f55165`:25 files changed(9 改 / 13 新 / 3 删),+2098 / −531 行 |
 
 > **上游代码仍存在于公开历史,尚未清除。** A4 处理。
