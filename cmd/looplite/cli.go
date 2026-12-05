@@ -448,7 +448,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // cliCredentialsPath locates the credential file: LOOPLITE_CONFIG_DIR when
-// set (tests, agent sandboxes), else the user config directory.
+// set (tests, agent workspaces), else the user config directory.
 func cliCredentialsPath() (string, error) {
 	if dir := strings.TrimSpace(os.Getenv("LOOPLITE_CONFIG_DIR")); dir != "" {
 		return filepath.Join(dir, "credentials.json"), nil

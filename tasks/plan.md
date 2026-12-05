@@ -46,7 +46,7 @@ D2/D3/D5/D6/D7/D8/D9/D12/D13/D14/D15/D16/D17/D18/D19-D29 的**内容**继续有�
 | # | 决策 | 理由 | 状态 |
 |---|---|---|---|
 | D2 | module `looplite`,env `LOOPLITE_`,cmd `looplite` / `looplite-mcp` | 对外一致 | 执行中 |
-| D3 | SQLite 为主存储(glebarez),代码只做连接 + gorm AutoMigrate 增量 DDL,基线/迁移/seed 走 `migrations/` SQL | 单机部署 | A1 落地 |
+| D3 | SQLite 为主存储(glebarez),代码只做连接 + gorm AutoMigrate 增量 DDL,基线/迁移/seed 走 `migrations/` SQL | 单机部署(目标部署形态含 Linux 单机,Windows 与 Linux 均可运行;零停机交接无消费方,A2 已删,drain 默认 30s) | A1 落地 |
 | D5 | 交付通道全删(MR/PR 适配器、DeliveryRepo) | 用户已定:交付靠 agent 自带工具 | 随 A0 |
 | D6 | managedcli 立即删除 | 用户裁决:纯存放 CLI 配置,不安装不升级 | 随 A0 |
 | D7 | schedule 部分保留 | 见 D19 | A2 落地 |
@@ -464,7 +464,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Phase A0:大删到骨架
 
-- [ ] **Task A0: 大删到骨架(替代原 A1+A2)**
+- [x] **Task A0: 大删到骨架(替代原 A1+A2)** —— commit `eaa19cf`,证据包 `tasks/evidence/A0-evidence.md`(复选框 A2 末补勾,见 A2 证据包偏差 14)
   **前置**:preview 路线已裁决为甲(见「preview 路线裁决」节)。本卡保留清单按该裁决执行,保留清单**按符号列明,不按文件名** —— 文件名清单会漏掉跨文件符号依赖,导致 A0 末 build 红。
 
   **删**:
@@ -587,18 +587,18 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Phase A2:三域重建
 
-- [ ] **Task A2: 三域重建(把原 A3/A4/A5/A6/A7 合并为一次连续实现)**
-  - **流程域** internal/workflow:模板/节点/边/条件/关口/模板版本/`NextStatus` 状态机/`ClassifyRisk` 规则引擎
-  - **工单域** WorkOrder + 协同七件套 + CAS 认领(规格一、规格二)
-  - **资源仓库** 三类资源 + 版本化 + 领单快照(规格三)
-  - **模板库六条**(A7 全文:三条交付 + 开发/测试/缺陷修改三类;节点级验收条件进工单 Acceptance[];缺陷链路指回关系字段)
-  - **出口** MCP 工具 + CLI + HTTP 按规格五
-  - **定时生成工单**(D19)
-  - **前端重做**(D8):工单板/需求池/资源仓库/人工关口
-  - **`internal/mcpclient` 薄复核(D14)**:资源仓库探测落地时只保留探测所需的能力面(连接、握手、`ListTools` —— `MCPProbeResult.ToolCount` 需要真实的 ListTools 往返);`CallTool`/`CallToolStructuredContext` 一类「调用远端 MCP 工具执行动作」的能力面,若无明确消费方则不落地。若探测定义确实需要调用工具做健康检查,须在 A2 证据包说明理由。
-  - **资源类型必须有真实消费方(D16/D14)**:`internal/domain/resource.go` 的 `ResourceVersion`/`ResourceRef`/`MCPProbeResult` 在资源仓库落地时要有真实消费方(发布版本、领单快照、探测结果落库),不能只留类型定义。
-  **验收**:规格五接口全通;A7 三类模板各建一工单走完(领活→逐条自评→人工逐条判定→完成,断言 `claim_work_order` 返回的 `nodeSnapshot.acceptance` 非空且与模板节点声明一致);CAS 并发认领单领;定时生成一条工单并被领走完成。
-  **验收(第一条)**:MCP 工具清单**非空**,且 `tools/list` 返回的工具与实际注册的工具**逐一一致**(A0 末 `internal/application.PublicOperations()` 为空清单,MCP 出口发布 0 个工具,这是骨架期状态,A2 必须补上)。
+- [x] **Task A2: 三域重建(把原 A3/A4/A5/A6/A7 合并为一次连续实现)** —— commits `18eccd1`(工单域)/`1c07b70`(流程域)/`e36e77b`(资源仓库)/`945c4af`(出口)/`e951eb7`(D19)/`0f06fa7`(D8)/`5b94a8c`(零消费方清除),证据包 `tasks/evidence/A2-evidence.md`
+  - **流程域** internal/workflow:模板/节点/边/条件/关口/模板版本/`NextStatus` 状态机/`ClassifyRisk` 规则引擎 —— 落地:`status.go` 状态机纯函数、`template.go` 模板校验(15 拒收例)/EntryNode/Route/BuildNodeSnapshot/RemainingGates/FlowAcceptance、`FlowTemplatesRepo` 发布=新增版本/单一 current/旧版本可读;**`ClassifyRisk` 按 D28 归 A3**(与 llm 同卡),A2 不含
+  - **工单域** WorkOrder + 协同七件套 + CAS 认领(规格一、规格二)—— 落地:协同面 4 新表(comments/events/acceptance_results/watchers,migrations/002)+ outputs 表(A1 已有);`TransitionWorkOrder`(NextStatus 判定 + CAS + 事件同事务)、`HandoffWorkOrder`、`ClaimWorkOrder` 事务化补 claim 事件
+  - **资源仓库** 三类资源 + 版本化 + 领单快照(规格三)—— 落地:`ResourcesRepo` 与模板同一套版本语义;`ResolveCurrentVersion` 即 BuildNodeSnapshot 的解析器;领单锁定资源版本;migrations/005 建表、006 种子四条
+  - **模板库六条**(A7 全文:三条交付 + 开发/测试/缺陷修改三类;节点级验收条件进工单 Acceptance[];缺陷链路指回关系字段)—— 落地:migrations/004 六条全新中文模板,各终于恰好一个人工关口节点;migrations 测试断言六条全部可校验
+  - **出口** MCP 工具 + CLI + HTTP 按规格五 —— 落地:操作目录 7 条经 MCP tools/list 逐一发布;httpapi 三个新 handler + requireCaller/requireHuman;CLI `looplite login/tasks/resources` 纯标准库;OpenAPI 契约 18 条路由;HTTP 端到端测试走通全环
+  - **定时生成工单**(D19)—— 落地:规则补 projectId/acceptance,next_run 落库;门口校验;`FireDueScheduleRules` 到点生成 open 工单(at-most-once 条件更新),坏规则跳过该次仍推进;cmd/looplite 30s ticker
+  - **前端重做**(D8):工单板/需求池/资源仓库/人工关口 —— 落地:无构建 SPA(web/app.js + app.css,按 design.md 约定全新实现,零上游字节)+ API 令牌页(令牌端点的唯一 UI 消费方);真机浏览器验证走通,console 零报错
+  - **`internal/mcpclient` 薄复核(D14)**:CallTool/CallToolContext/CallToolStructuredContext 与 toolOutcome 已删(平台从不调用远端工具,调用面零消费方);连接/握手/ListTools 保留,探测 = 带 10s 超时的 ListTools 往返,仅对带 url 的 mcp_server 定义(stdio 只交付不探测);探测结果随版本落库
+  - **资源类型必须有真实消费方(D16/D14)**:`ResourceVersion` 经发布/目录/钉版本读取消费;`ResourceRef` 经模板节点声明 → 领单快照解析消费;`MCPProbeResult` 经发布探测落库消费
+  **验收**:规格五接口全通(HTTP 端到端测试 + 真机走单);A7 三类模板各建一工单走完(真机:generic-product-delivery/dev-flow/test-flow 各领活→逐条自评→浏览器人工逐条判定→完成,`claim_work_order` 的 `nodeSnapshot.acceptance` 非空且与模板节点声明一致);CAS 并发认领单领(HTTP 测试:第二认领 409);定时生成一条并被领走(repo 测试:到点生成→推进→领走拿快照;走完到 done 由 HTTP 全环测试覆盖)。
+  **验收(第一条)**:MCP 工具清单**非空**,且 `tools/list` 返回的工具与实际注册的工具**逐一一致**——`TestToolCatalogMatchesThePublishedOperations` 断言数量相等 + 逐名在场 + inputSchema 在场 + 未注册名报错。
   规模:XL
 
 ### Phase A3:自优化闭环
