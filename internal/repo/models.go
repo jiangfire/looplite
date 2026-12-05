@@ -141,6 +141,58 @@ type workOrderNodeSnapshotRow struct {
 
 func (workOrderNodeSnapshotRow) TableName() string { return "work_order_node_snapshots" }
 
+// workOrderCommentRow is one message in the discussion thread of a work
+// order: an agent asks, a human answers, either side can @-mention.
+type workOrderCommentRow struct {
+	ID          string     `gorm:"column:id;primaryKey;size:64"`
+	WorkOrderID string     `gorm:"column:work_order_id;index:idx_work_order_comments_order;size:64"`
+	Author      string     `gorm:"column:author;size:64"`
+	AuthorKind  string     `gorm:"column:author_kind;size:16"`
+	Body        string     `gorm:"column:body;type:text"`
+	Mentions    string     `gorm:"column:mentions;type:text"`
+	Created     *time.Time `gorm:"column:created_at"`
+}
+
+func (workOrderCommentRow) TableName() string { return "work_order_comments" }
+
+// workOrderEventRow is one line of the timeline: who moved the order to which
+// step, when. The system writes it automatically on every state change; the
+// handoff event records a change of holder.
+type workOrderEventRow struct {
+	ID          string     `gorm:"column:id;primaryKey;size:64"`
+	WorkOrderID string     `gorm:"column:work_order_id;index:idx_work_order_events_order;size:64"`
+	Type        string     `gorm:"column:type;size:32"`
+	Actor       string     `gorm:"column:actor;size:64"`
+	NodeID      string     `gorm:"column:node_id;size:64"`
+	Detail      string     `gorm:"column:detail;type:text"`
+	Created     *time.Time `gorm:"column:created_at"`
+}
+
+func (workOrderEventRow) TableName() string { return "work_order_events" }
+
+// workOrderAcceptanceResultRow is the verdict on one acceptance condition.
+// The agent files its self-evaluation, the human files the verdict of the
+// manual gate; both stay on record, so the primary key carries the judge.
+type workOrderAcceptanceResultRow struct {
+	WorkOrderID  string     `gorm:"column:work_order_id;primaryKey;size:64"`
+	AcceptanceID string     `gorm:"column:acceptance_id;primaryKey;size:64"`
+	Judge        string     `gorm:"column:judge;primaryKey;size:16"`
+	Verdict      string     `gorm:"column:verdict;size:16"`
+	Note         string     `gorm:"column:note;type:text"`
+	JudgedAt     *time.Time `gorm:"column:judged_at"`
+}
+
+func (workOrderAcceptanceResultRow) TableName() string { return "work_order_acceptance_results" }
+
+// workOrderWatcherRow is one account or agent following a work order.
+type workOrderWatcherRow struct {
+	WorkOrderID string     `gorm:"column:work_order_id;primaryKey;size:64"`
+	Watcher     string     `gorm:"column:watcher;primaryKey;size:64"`
+	Created     *time.Time `gorm:"column:created_at"`
+}
+
+func (workOrderWatcherRow) TableName() string { return "work_order_watchers" }
+
 // scheduleRuleRow holds a rule that generates work orders on a schedule.
 type scheduleRuleRow struct {
 	ID             string     `gorm:"column:id;primaryKey;size:64"`
@@ -219,6 +271,10 @@ func allModels() []any {
 		workOrderOutputRow{},
 		workOrderReviewRow{},
 		workOrderNodeSnapshotRow{},
+		workOrderCommentRow{},
+		workOrderEventRow{},
+		workOrderAcceptanceResultRow{},
+		workOrderWatcherRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

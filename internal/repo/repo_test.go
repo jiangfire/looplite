@@ -27,6 +27,8 @@ func TestOpenTestBuildsAUsableStore(t *testing.T) {
 		"users", "local_accounts", "api_tokens",
 		"work_orders", "work_order_acceptance", "work_order_resources",
 		"work_order_outputs", "work_order_reviews", "work_order_node_snapshots",
+		"work_order_comments", "work_order_events",
+		"work_order_acceptance_results", "work_order_watchers",
 		"schedule_rules",
 		"work_order_previews", "preview_sessions", "preview_blobs",
 	} {
@@ -53,6 +55,10 @@ func TestWorkOrderTablesMatchTheWorkOrderModel(t *testing.T) {
 		{workOrderOutputRow{}, "work_order_outputs"},
 		{workOrderReviewRow{}, "work_order_reviews"},
 		{workOrderNodeSnapshotRow{}, "work_order_node_snapshots"},
+		{workOrderCommentRow{}, "work_order_comments"},
+		{workOrderEventRow{}, "work_order_events"},
+		{workOrderAcceptanceResultRow{}, "work_order_acceptance_results"},
+		{workOrderWatcherRow{}, "work_order_watchers"},
 	}
 	for _, tc := range cases {
 		columns, err := store.DB.Migrator().ColumnTypes(tc.model)

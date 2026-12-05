@@ -53,7 +53,7 @@
 
 - [ ] Task A2: 三域重建(原 A3~A7 合并)
   - [ ] 流程域 internal/workflow:模板/节点/边/条件/关口/模板版本/NextStatus/ClassifyRisk
-  - [ ] 工单域:WorkOrder + 协同七件套 + CAS 认领(规格一、规格二)
+  - [x] 工单域:WorkOrder + 协同七件套 + CAS 认领(规格一、规格二)——`internal/workflow/status.go` 状态机纯函数(14 合法迁移 + 13 非法 + ErrIllegalMove 哨兵);协同面 4 新表(comments/events/acceptance_results/watchers,migrations/002)+ outputs 表(A1 已有);`TransitionWorkOrder`(NextStatus 判定 + CAS + 事件同事务)、`HandoffWorkOrder`(交接事件)、`ClaimWorkOrder` 事务化补 claim 事件;测试 9 个(全机走查/非法迁移/版本冲突/release 清 holder/cancel/交接/评论/双判定验收/关注者),`go test ./... -p=1 -count=1` 13 包 ok(2026-12-05)
   - [ ] 资源仓库:三类资源 + 版本化 + 领单快照(规格三)
   - [ ] 模板库六条(A7 全文:三条交付 + 开发/测试/缺陷修改三类)
   - [ ] 出口:MCP 工具 + CLI + HTTP 按规格五

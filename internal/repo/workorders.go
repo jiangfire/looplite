@@ -2,10 +2,12 @@ package repo
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"looplite/internal/domain"
+	"looplite/internal/workflow"
 
 	"gorm.io/gorm"
 )
@@ -164,7 +166,8 @@ func (r *WorkOrdersRepo) WorkOrders(projectID string) []domain.WorkOrder {
 
 // ClaimWorkOrder claims an open work order for one agent. The swap on the
 // version is what keeps the claim single: only the agent that presents the
-// current version wins, everybody else is told that the order changed.
+// current version wins, everybody else is told that the order changed. The
+// claim lands on the timeline in the same transaction.
 func (r *WorkOrdersRepo) ClaimWorkOrder(id, claimant string, expectedVersion int64) (domain.WorkOrder, error) {
 	id = strings.TrimSpace(id)
 	claimant = strings.TrimSpace(claimant)
@@ -172,17 +175,128 @@ func (r *WorkOrdersRepo) ClaimWorkOrder(id, claimant string, expectedVersion int
 		return domain.WorkOrder{}, errors.New("work order id and claimant are required")
 	}
 	now := time.Now().UTC()
-	result := r.DB.Model(&workOrderRow{}).
-		Where("id = ? AND version = ? AND status = ?", id, expectedVersion, domain.WorkOrderOpen).
-		Updates(map[string]any{
-			"status": domain.WorkOrderClaimed, "claimed_by": claimant,
-			"claimed_at": now, "version": expectedVersion + 1, "updated_at": now,
-		})
-	if result.Error != nil {
-		return domain.WorkOrder{}, result.Error
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&workOrderRow{}).
+			Where("id = ? AND version = ? AND status = ?", id, expectedVersion, domain.WorkOrderOpen).
+			Updates(map[string]any{
+				"status": domain.WorkOrderClaimed, "claimed_by": claimant,
+				"claimed_at": now, "version": expectedVersion + 1, "updated_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWorkOrderConflict
+		}
+		var row workOrderRow
+		if err := tx.Select("flow_node_id").Where("id = ?", id).Take(&row).Error; err != nil {
+			return err
+		}
+		return appendWorkOrderEvent(tx, id, workflow.ActionClaim, claimant, row.FlowNodeID, "")
+	})
+	if err != nil {
+		return domain.WorkOrder{}, err
 	}
-	if result.RowsAffected == 0 {
+	order, found := r.WorkOrder(id)
+	if !found {
 		return domain.WorkOrder{}, ErrWorkOrderConflict
+	}
+	return order, nil
+}
+
+// TransitionWorkOrder moves a work order along the state machine: it asks
+// workflow.NextStatus whether the move is legal, swaps the status with the
+// version as the compare-and-swap guard, and writes the event of the move in
+// the same transaction. An illegal move is a workflow.ErrIllegalMove; a
+// version that is no longer current is ErrWorkOrderConflict.
+//
+// claim is not accepted here: claiming also sets the holder, and that is
+// ClaimWorkOrder's job.
+func (r *WorkOrdersRepo) TransitionWorkOrder(id string, expectedVersion int64, action, actor, detail string) (domain.WorkOrder, error) {
+	id = strings.TrimSpace(id)
+	action = strings.TrimSpace(action)
+	actor = strings.TrimSpace(actor)
+	if id == "" || action == "" || actor == "" {
+		return domain.WorkOrder{}, errors.New("transition needs a work order, an action and an actor")
+	}
+	if action == workflow.ActionClaim {
+		return domain.WorkOrder{}, fmt.Errorf("%w: claim goes through ClaimWorkOrder", workflow.ErrIllegalMove)
+	}
+	current, found := r.WorkOrder(id)
+	if !found {
+		return domain.WorkOrder{}, fmt.Errorf("%w: work order %q does not exist", workflow.ErrIllegalMove, id)
+	}
+	next, err := workflow.NextStatus(current.Status, action)
+	if err != nil {
+		return domain.WorkOrder{}, err
+	}
+	now := time.Now().UTC()
+	updates := map[string]any{
+		"status": next, "version": expectedVersion + 1, "updated_at": now,
+	}
+	if action == workflow.ActionRelease {
+		// Back to the pool: the order has no holder anymore.
+		updates["claimed_by"] = ""
+		updates["claimed_at"] = nil
+	}
+	err = r.DB.Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&workOrderRow{}).
+			Where("id = ? AND version = ?", id, expectedVersion).
+			Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWorkOrderConflict
+		}
+		return appendWorkOrderEvent(tx, id, action, actor, current.FlowNodeID, detail)
+	})
+	if err != nil {
+		return domain.WorkOrder{}, err
+	}
+	order, found := r.WorkOrder(id)
+	if !found {
+		return domain.WorkOrder{}, ErrWorkOrderConflict
+	}
+	return order, nil
+}
+
+// HandoffWorkOrder passes a held work order to another holder: agent A hands
+// half-done work to agent B, or a human reassigns it. The status does not
+// move; the change of holder lands on the timeline as a handoff event. Only
+// a held order (claimed or in_progress) can be handed off.
+func (r *WorkOrdersRepo) HandoffWorkOrder(id, newHolder, actor string, expectedVersion int64) (domain.WorkOrder, error) {
+	id = strings.TrimSpace(id)
+	newHolder = strings.TrimSpace(newHolder)
+	actor = strings.TrimSpace(actor)
+	if id == "" || newHolder == "" || actor == "" {
+		return domain.WorkOrder{}, errors.New("handoff needs a work order, a new holder and an actor")
+	}
+	now := time.Now().UTC()
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		var row workOrderRow
+		if err := tx.Where("id = ?", id).Take(&row).Error; err != nil {
+			return err
+		}
+		if row.Status != domain.WorkOrderClaimed && row.Status != domain.WorkOrderInProgress {
+			return fmt.Errorf("%w: cannot hand off a work order in status %q", workflow.ErrIllegalMove, row.Status)
+		}
+		result := tx.Model(&workOrderRow{}).
+			Where("id = ? AND version = ?", id, expectedVersion).
+			Updates(map[string]any{
+				"claimed_by": newHolder, "version": expectedVersion + 1, "updated_at": now,
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrWorkOrderConflict
+		}
+		return appendWorkOrderEvent(tx, id, domain.WorkOrderEventHandoff, actor, row.FlowNodeID,
+			fmt.Sprintf("%s -> %s", row.ClaimedBy, newHolder))
+	})
+	if err != nil {
+		return domain.WorkOrder{}, err
 	}
 	order, found := r.WorkOrder(id)
 	if !found {
