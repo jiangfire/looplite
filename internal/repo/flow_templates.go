@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 // baseline drift.
 type FlowTemplatesRepo struct {
 	*deps
+	// orders is injected by newStore: the self-optimization loop reads the
+	// timeline of completed orders to judge its proposals.
+	orders *WorkOrdersRepo
 }
 
 // PublishFlowTemplate validates a template and stores it as the next version
@@ -27,34 +31,74 @@ func (r *FlowTemplatesRepo) PublishFlowTemplate(def domain.WorkflowDefinition, p
 		return domain.WorkflowDefinition{}, err
 	}
 	now := time.Now().UTC()
+	var published domain.WorkflowDefinition
 	err := r.DB.Transaction(func(tx *gorm.DB) error {
-		var latest int
-		if err := tx.Model(&flowTemplateVersionRow{}).
-			Where("template_id = ?", def.ID).
-			Select("COALESCE(MAX(version), 0)").Scan(&latest).Error; err != nil {
-			return err
-		}
-		def.Version = latest + 1
-		def.Status = "published"
-		if def.CreatedAt.IsZero() {
-			def.CreatedAt = now
-		}
-		def.UpdatedAt = now
-		if err := tx.Model(&flowTemplateVersionRow{}).
-			Where("template_id = ? AND current = ?", def.ID, true).
-			Update("current", false).Error; err != nil {
-			return err
-		}
-		return tx.Create(&flowTemplateVersionRow{
-			TemplateID: def.ID, Version: def.Version, Name: def.Name,
-			Current: true, Payload: string(jsonBytes(def)),
-			PublishedBy: strings.TrimSpace(publisher), Created: timePtr(now),
-		}).Error
+		var err error
+		published, err = publishTemplateTx(tx, def, publisher, now)
+		return err
 	})
 	if err != nil {
 		return domain.WorkflowDefinition{}, err
 	}
+	return published, nil
+}
+
+// publishTemplateTx is the version step every publish runs inside its
+// caller's transaction: the proposal effect path publishes and records in
+// one commit, the plain publish brings its own.
+func publishTemplateTx(tx *gorm.DB, def domain.WorkflowDefinition, publisher string, now time.Time) (domain.WorkflowDefinition, error) {
+	var latest int
+	if err := tx.Model(&flowTemplateVersionRow{}).
+		Where("template_id = ?", def.ID).
+		Select("COALESCE(MAX(version), 0)").Scan(&latest).Error; err != nil {
+		return domain.WorkflowDefinition{}, err
+	}
+	def.Version = latest + 1
+	def.Status = "published"
+	if def.CreatedAt.IsZero() {
+		def.CreatedAt = now
+	}
+	def.UpdatedAt = now
+	if err := tx.Model(&flowTemplateVersionRow{}).
+		Where("template_id = ? AND current = ?", def.ID, true).
+		Update("current", false).Error; err != nil {
+		return domain.WorkflowDefinition{}, err
+	}
+	if err := tx.Create(&flowTemplateVersionRow{
+		TemplateID: def.ID, Version: def.Version, Name: def.Name,
+		Current: true, Payload: string(jsonBytes(def)),
+		PublishedBy: strings.TrimSpace(publisher), Created: timePtr(now),
+	}).Error; err != nil {
+		return domain.WorkflowDefinition{}, err
+	}
 	return def, nil
+}
+
+// RollbackFlowTemplateTo moves the current pointer back to one stored
+// version. Versions are content that stays; a rollback is a pointer move,
+// not a new publish.
+func (r *FlowTemplatesRepo) RollbackFlowTemplateTo(templateID string, version int) error {
+	return r.DB.Transaction(func(tx *gorm.DB) error {
+		return rollbackTemplateTx(tx, strings.TrimSpace(templateID), version)
+	})
+}
+
+func rollbackTemplateTx(tx *gorm.DB, templateID string, version int) error {
+	if err := tx.Model(&flowTemplateVersionRow{}).
+		Where("template_id = ? AND current = ?", templateID, true).
+		Update("current", false).Error; err != nil {
+		return err
+	}
+	result := tx.Model(&flowTemplateVersionRow{}).
+		Where("template_id = ? AND version = ?", templateID, version).
+		Update("current", true)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return fmt.Errorf("template %s has no version %d", templateID, version)
+	}
+	return nil
 }
 
 // FlowTemplate returns the current version of a template.

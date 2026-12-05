@@ -597,3 +597,42 @@ func (r *WorkOrdersRepo) readCollections(order *domain.WorkOrder) {
 		order.NodeSnapshot = node
 	}
 }
+
+// DoneWorkOrdersForTemplate returns the last `limit` done orders of one
+// template, newest first. This is the sample window the self-optimization
+// loop judges its proposals on (A3).
+func (r *WorkOrdersRepo) DoneWorkOrdersForTemplate(templateID string, limit int) []domain.WorkOrder {
+	return r.doneWorkOrders(
+		r.DB.Where("flow_template_id = ? AND status = ?", strings.TrimSpace(templateID), domain.WorkOrderDone),
+		limit,
+	)
+}
+
+// DoneWorkOrdersForTemplateVersion returns the last `limit` done orders that
+// ran one template version and were created after `since` — the observation
+// window of an auto-effective proposal.
+func (r *WorkOrdersRepo) DoneWorkOrdersForTemplateVersion(templateID string, version int, since time.Time, limit int) []domain.WorkOrder {
+	return r.doneWorkOrders(
+		r.DB.Where("flow_template_id = ? AND status = ? AND flow_template_version = ? AND created_at >= ?",
+			strings.TrimSpace(templateID), domain.WorkOrderDone, version, since),
+		limit,
+	)
+}
+
+func (r *WorkOrdersRepo) doneWorkOrders(query *gorm.DB, limit int) []domain.WorkOrder {
+	if limit <= 0 {
+		limit = 1
+	}
+	var ids []string
+	if err := query.Model(&workOrderRow{}).Order("updated_at DESC").
+		Limit(limit).Pluck("id", &ids).Error; err != nil {
+		return []domain.WorkOrder{}
+	}
+	out := make([]domain.WorkOrder, 0, len(ids))
+	for _, id := range ids {
+		if order, found := r.WorkOrder(id); found {
+			out = append(out, order)
+		}
+	}
+	return out
+}

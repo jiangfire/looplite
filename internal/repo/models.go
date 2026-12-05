@@ -227,6 +227,33 @@ type workOrderWatcherRow struct {
 
 func (workOrderWatcherRow) TableName() string { return "work_order_watchers" }
 
+// workflowTemplateProposalRow is one suggested template change and its full
+// history (A3): the rule-engine verdict, the offline evaluation, the metric
+// baseline, the status and any rollback. Immutable: decisions and rollbacks
+// fill dedicated columns.
+type workflowTemplateProposalRow struct {
+	ID              string     `gorm:"column:id;primaryKey;size:64"`
+	TemplateID      string     `gorm:"column:template_id;index:idx_workflow_template_proposals_template;size:64"`
+	BaseVersion     int        `gorm:"column:base_version"`
+	ProposedVersion int        `gorm:"column:proposed_version"`
+	Instruction     string     `gorm:"column:instruction;type:text"`
+	NewDefinition   []byte     `gorm:"column:new_definition;type:text"`
+	Baseline        []byte     `gorm:"column:baseline;type:text"`
+	Risk            []byte     `gorm:"column:risk;type:text"`
+	Evaluation      []byte     `gorm:"column:evaluation;type:text"`
+	Status          string     `gorm:"column:status;index:idx_workflow_template_proposals_status;size:24"`
+	StatusReason    string     `gorm:"column:status_reason;size:64"`
+	ProposedBy      string     `gorm:"column:proposed_by;size:64"`
+	DecidedBy       string     `gorm:"column:decided_by;size:64"`
+	DecisionNote    string     `gorm:"column:decision_note;type:text"`
+	Rollback        []byte     `gorm:"column:rollback;type:text"`
+	DecidedAt       *time.Time `gorm:"column:decided_at"`
+	ObservedUntil   *time.Time `gorm:"column:observed_until"`
+	Created         *time.Time `gorm:"column:created_at"`
+}
+
+func (workflowTemplateProposalRow) TableName() string { return "workflow_template_proposals" }
+
 // scheduleRuleRow holds a rule that generates work orders on a schedule.
 type scheduleRuleRow struct {
 	ID             string     `gorm:"column:id;primaryKey;size:64"`
@@ -313,6 +340,7 @@ func allModels() []any {
 		workOrderAcceptanceResultRow{},
 		workOrderWatcherRow{},
 		flowTemplateVersionRow{},
+		workflowTemplateProposalRow{},
 		resourceVersionRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
