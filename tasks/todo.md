@@ -103,6 +103,7 @@
   - [x] **长度下界由实际值形态定义**(监督驳回「取行模型声明的 size」):表落 `migrations/dialect-notes.md`,`parity_test.go` 读它断言脚本与行模型任一侧低于下界即红;按表放宽 `login_name` 与九个名字列、`project_id`/`flow_template_id`/`template_id`/`resource_id`、`status`、`judge`/`verdict`/`author_kind`,提交 `f340e30`
   - [x] **「服务自建 == 脚本装」补上 SQLite 侧** + **上传竞态在 CI 里固定跑 300 次**,提交 `bb468a0`
   - [x] **收官运行**:run `47510262329` 全绿(sqlite ✓ / mysql ✓ / compare ✓),链接 `https://github.com/jiangfire/looplite/actions/runs/47510262329`;见证据包第 7.2 / 13 / 14 节
+  - [x] **下界表的 id 依据与数字改正 + 机器自证**(监督复审 msg_b6b4415e949d 的唯一保留项):表加「公式」「实测」两栏,`parity_test.go` 照公式 `fmt.Sprintf` 打印两遍,断言实测对得上、下界装得下,公式在代码里找不到也红;下界按「两段都长到头」定(`work_orders.id` 28、协同 id 47/49/50、`api_tokens.id` 20、`preview_sessions.id` 19),提交 `4e66dc5`;见证据包第 15 节
 
 ## 开放问题(等用户答案)
 

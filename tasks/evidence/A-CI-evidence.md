@@ -586,3 +586,83 @@ go test ./internal/preview/ -run TestConcurrentUploadStoresOneBundle -count=300
    这一条说明 A-CI 卡的价值不在「让 CI 绿」,而在「让 CI 照出真实分叉」。
 3. **长度下界表及其落点**:表在 `migrations/dialect-notes.md`,是**可执行的门**
    ——`migrations/parity_test.go` 读它,脚本与行模型任一侧低于下界即红(§13.1)。
+
+## 15. 下界表的 id 依据数字曾错,怎么发现,怎么变成机器自证
+
+监督复审(msg_b6b4415e949d)只留一条必修:「下界表的 ID 长度依据与数字是错的,
+而这正是这张表存在的理由」。这一节记三件事:错在哪、怎么发现、怎么把依据变成
+机器能算的东西。
+
+### 15.1 错在哪
+
+表里那六行 id 的第三栏写的是「恒 N 字符」,而那些数字是抄来的估计值,不是实测:
+
+| 行 | 表里写的 | 实测(今天) | 实测(最长) |
+|---|---|---|---|
+| `work_orders.id` | 恒 21 字符 | 27 | 28 |
+| `work_order_comments.id` | 恒 29 字符 | 34 | 49 |
+| `work_order_events.id` | 恒 27 字符 | 32 | 47 |
+| `workflow_template_proposals.id` | 恒 30 字符 | 35 | 50 |
+| `api_tokens.id` | 恒 20 字符 | 20 | 20 |
+| `preview_sessions.id` | 16 字节随机数,恒 35 字符 | 19 | 19 |
+
+`preview_sessions.id` 那行错在把 8 字节说成 16 字节:8 字节是 16 位十六进制,加
+前缀 19 字符,不是 35 字符。
+
+### 15.2 怎么发现
+
+监督复核了自己的表,发现「恒」这个字站不住(`%013d` 是**最小宽度**,不是定宽),
+要求每一行改成「实测长度 + 公式 + 余量」三件套,并把下界数字按「实测 + 1 位余
+量」定。我们照做时照抄了那个「+1 位余量」,又在代码里核出第三段会长——计数器
+段(`collabSeq.Add(1)`,每进程自增的 int64,`%06d` 只保证最少 6 位),于是三个协
+同 id 的下界比「实测 + 1」多十几位。这一节把两件事分开记:
+
+- 监督给的三组数字里,`work_orders.id` 28、`api_tokens.id` 20、
+  `preview_sessions.id` 19 与我们的实测一致,照用;
+- 三个协同 id 的下界(47 / 49 / 50)比「实测 + 1」大,因为那一格余量只够纳秒从
+  19 位长到 20 位,不够计数器每满十倍多一位。**若照「实测 + 1」定下界,一个
+  铸过百万条协同 id 的进程就会把 id 撑出这一格余量。**
+
+### 15.3 改正后的表与依据
+
+表(`migrations/dialect-notes.md`)加了两栏:**公式**(铸 id 的格式串)与**实测**
+(今天的长度),下界改成「这两段都长到头时的长度」:
+
+| 行 | 下界 | 实测 | 公式 | 为什么不会更长 / 更长多少 |
+|---|---|---|---|---|
+| `work_orders.id` | 28 | 27 | `wo-%013d-%04d` | 纳秒 19→20 位(2262 年 int64 纳秒溢出,带符号);序号取 `%10000`,封在 4 位 |
+| `work_order_events.id` | 47 | 32 | `event-%013d-%06d` | 纳秒最长 20 位;计数器每进程自增,`%06d` 只保证最少 6 位,int64 打印最长 20 位 |
+| `work_order_comments.id` | 49 | 34 | `comment-%013d-%06d` | 同上,前缀 8 |
+| `workflow_template_proposals.id` | 50 | 35 | `proposal-%013d-%06d` | 同上,前缀 9 |
+| `api_tokens.id` | 20 | 20 | `tok-%016x` | 16 位十六进制定死,不会变长 |
+| `preview_sessions.id` | 19 | 19 | `ps-%016x` | 同上,8 字节随机数 = 16 位十六进制 |
+
+脚本与行模型的宽度一个没动:这六列都是 `varchar(64)` / `size:64`,比各自的下界
+宽(通用 `id` 那一行仍管住所有叫 `id` 的列)。
+
+### 15.4 怎么变成机器自证
+
+`migrations/parity_test.go` 新增 `TestTheMintedIDsRespectTheirLowerBounds`:照表
+里的**公式**用 `fmt.Sprintf` 打印两遍——一遍用代码今天传的参数(断言长度等于表
+里的**实测**),一遍用能打印出最长 id 的参数(断言长度 ≤ 表里的**下界**);再在代
+码里找那个**公式**(找不到就是红)。三条都验过会红:
+
+```
+# 表里把 work_orders.id 的实测改回 21
+parity_test.go:624: the column "work_orders.id" holds 27 characters today, the lower bound table says 21
+
+# 表里把 work_order_events.id 的下界改回 33
+parity_test.go:633: the column "work_order_events.id" holds 47 characters at the most, the lower bound is 33
+
+# 代码里把 wo-%013d-%04d 改成 wo-%013d-%05d
+parity_test.go:642: the file "repo/workorders.go" does not write "\"wo-%013d-%04d\"" any more: the id of the column "work_orders.id" has changed shape, the lower bound table has to follow it
+```
+
+三处改完都已还原(`git diff` 空)。本机 `go build ./... && go vet ./... &&
+go test ./...` 全绿,`go test ./migrations/` 两根绑定测试(旧的宽度门 + 新的自
+证)都绿。
+
+### 15.5 留给下一张卡的一件事
+
+三个协同 id 的下界若想回到「实测 + 1」,把 `collabSeq` 也封顶即可(`%1000000`,
+与 `workOrderSeq` 的 `%10000` 同形)。那是代码的改动,不在 A-CI 卡内,未动。
