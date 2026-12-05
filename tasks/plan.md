@@ -572,17 +572,17 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Phase A1:骨架自洽
 
-- [ ] **Task A1: 骨架自洽**
+- [x] **Task A1: 骨架自洽** —— commit `9f55165`
   migrations 装配 + SQLite 落地 + config/authsession/credcrypt/fslock/apperr/cronexpr 接通,启动能起来、登录能进。
-  - **migrations 装配**:`migrations/` 的基线 SQL 落成可执行且幂等的装配流程(连跑两次:第二次无报错、无重复建表、无数据污染)。代码只做连接 + gorm AutoMigrate 增量 DDL,不在启动路径上跑迁移。
-  - **SQLite 落地**:`internal/repo` 建出的表覆盖规格一的工单模型(WorkOrder / AcceptanceItem / WorkOrderResource / WorkOrderOutput / WorkOrderReview / NodeSnapshot / RemainingGate)。
-  - **config 收敛(单进程拓扑)**:`LoadEndpoints` 只有 `cmd/looplite` 一处调用、role 恒为 `"api"`,worker 分支在生产路径不可达(仅测试覆盖);`ControlURL`/`ControlToken`/`WorkerFallbackURL`/`AgentToolGateway`/`CollectorBase` 5 个字段 0 消费者,是上游双平面部署拓扑遗留。role 概念删除或单值化(二选一,说明理由),5 个字段逐条判定去留 —— **不许留着不用**。
-  - **auth 接通**:`POST /api/auth/password` 按 `web/login.js` 现有契约实现(200 + Set-Cookie 会话 cookie;失败 401 `{error}`、403 `{error, code:"account_disabled"}`、429 限流;服务端校验 `Origin.Host == Request.Host` 同源;服务端文案英文,前端按状态码映射)。`internal/authsession` 是接通,不是重写。
-  - **fslock 接通**:说明它在本部署形态下锁的是什么状态文件、谁持有、多进程场景是哪一种;若结论是本形态用不到,明确「A1 不用,删除」并从 A.6 保留清单移除 —— 不许留 0 消费者的锁包。
-  - **credcrypt 接通**:凭据的封装与解封落到真实消费方(`internal/repo` 的凭据列:用户/token 的凭据字段)。
-  - **apperr / cronexpr 接通**:apperr 的错误类型接到 httpapi 的错误响应;cronexpr 接到定时规则解析(规格四的入口),A2 才生成工单,但 A1 要让解析能力在主干里有真实调用点。
-  - **`internal/repo` 补测试文件**:`OpenTest` 建库可用、AutoMigrate 建出的表结构符合规格一的工单模型、认领的 CAS 语义(同工单并发认领只有一个成功)。
-  **验收**:单二进制在 Windows 真机启动,空态正常;`go build ./...` 与 `go vet ./...` 绿。
+  - **migrations 装配**:`migrations/001_baseline.sql` + `migrations/migrations.go` 落成可执行且幂等的装配流程(`-migrate` 旗标);连跑两次实测:第一次 `applied [1]`,第二次 `nothing to apply`。代码只做连接 + gorm AutoMigrate 增量 DDL,不在启动路径上跑迁移。
+  - **SQLite 落地**:`internal/repo` 建出 13 张表,覆盖规格一的工单模型(WorkOrder / AcceptanceItem / WorkOrderResource / WorkOrderOutput / WorkOrderReview / NodeSnapshot / RemainingGate)。
+  - **config 收敛(单进程拓扑)**:role 概念删除(`LoadEndpoints` → `ListenAddr`),5 个 0 消费者字段(ControlURL/ControlToken/WorkerFallbackURL/AgentToolGateway/CollectorBase)全删,worker 分支连同其测试一并删除。
+  - **auth 接通**:`POST /api/auth/password` 按 `web/login.js` 现有契约实现(200 + Set-Cookie;失败 401/403+code/429/400;同源校验;英文服务端文案)。`internal/authsession` 接通未重写。
+  - **fslock 接通**:锁 SQLite 数据文件(`<db>.lock`);服务进程持锁到结束,`-migrate` 等锁空闲再跑;MySQL/内存库为 no-op。
+  - **credcrypt 接通**:`SetUserCredential`/`UserCredential`/`CheckUserCredential` 落到 `local_accounts.credential_sealed`。
+  - **apperr / cronexpr 接通**:apperr 加 `Unauthorized`/`TooManyRequests`,错误响应统一走 `respond.go`;cronexpr 接到 `ScheduleRulesRepo`。
+  - **`internal/repo` 补测试文件**:`repo_test.go` 6 个测试(OpenTest 可用 / 表结构符合工单模型 / CAS 并发单领 / 工单集合读写 / 定时规则解析 / 凭据封装校验)。
+  **验收**:单二进制在 Windows 真机启动,空态正常;`go build ./...` 与 `go vet ./...` 绿;真机走通成功登录(200 + Set-Cookie)与失败登录(401)。**证据包:`tasks/evidence/A1-evidence.md`。**
   规模:M
 
 ### Phase A2:三域重建
