@@ -170,11 +170,58 @@ review=approved
 
 | 卡面验收 | 落点 | 状态 |
 |---|---|---|
-| 真实 push 跑绿并给链接 | 三个 job 的 Actions 链接 | **待跑**(推送后回填) |
-| MySQL 迁移真跑,落地 schema 与 SQLite 侧可比 | mysql job 的迁移两步 + `TestTheLiveDatabasesHoldTheSameSchema` | 待跑 |
-| 全链断言在两侧都过 | 两个 job 的 E2E + chain.sh | SQLite 侧本地已过;MySQL 侧待跑 |
-| 两侧产物可比(终态/版本/事件数) | `compare` job 的 `diff -u` | 待跑 |
+| 真实 push 跑绿并给链接 | 三个 job 的 Actions 链接 | **已过**:run `47507340194` 全绿(链接见 §7.1) |
+| MySQL 迁移真跑,落地 schema 与 SQLite 侧可比 | mysql job 的迁移两步 + `TestTheLiveDatabasesHoldTheSameSchema` | **已过** |
+| 全链断言在两侧都过 | 两个 job 的 E2E + chain.sh | **已过** |
+| 两侧产物可比(终态/版本/事件数) | `compare` job 的 `diff -u` | **已过**(摘要逐字相同) |
 | workflow 文件里没有真实凭据 | 容器口令是随 job 消亡的一次性值,运行时 `openssl rand` 生成密钥环;`::add-mask::` 遮蔽 | 符合 |
+
+### 7.1 CI 实测(run `47507340194`,全绿)
+
+链接:`https://github.com/jiangfire/looplite/actions/runs/47507340194`
+提交:`4b30f28`(首跑 `d3c9293` 红,红点见第 10 节)
+三个 job:`the chain on sqlite` ✓ / `the chain on mysql` ✓ / `the two runs agree` ✓
+
+**sqlite job 的实测输出**:
+
+```
+migrations: applied [1 2 3 4 5 6 7]
+migrations: nothing to apply
+--- PASS: TestTheBusinessChainOnARealDatabase (0.04s)
+    chain summary:
+        status=done
+        version=6
+        events=claim,start,submit,approve
+        acceptanceResults=2
+        outputs=1
+        review=approved
+the binary served the chain: status=done version=6 events=claim,start,submit,approve
+```
+
+**mysql job 的实测输出**(`mysql:8` 容器,端口走
+`${{ job.services.mysql.ports[3306] }}`):
+
+```
+migrations: applied [1 2 3 4 5 6 7]        ← MySQL 上首次执行,七个脚本一次跑通
+migrations: nothing to apply              ← 第二次连跑,幂等
+--- PASS: TestTheBusinessChainOnARealDatabase (0.09s)      ← 全链在 MySQL 上跑通
+    chain summary:
+        status=done
+        version=6
+        events=claim,start,submit,approve
+        acceptanceResults=2
+        outputs=1
+        review=approved
+--- PASS: TestTheMySQLStoreRoundTripsTheHardCases (0.04s)  ← 反斜杠/引号、>64KB 长文本、同版本并发单赢
+the binary served the chain: status=done version=6 events=claim,start,submit,approve
+--- PASS: TestTheLiveDatabasesHoldTheSameSchema (0.03s)   ← 两个活库 schema 可比
+--- PASS: TestTheMySQLSchemaOfTheServiceMatchesTheScripts (0.30s)  ← 服务自建 schema == 脚本 schema
+```
+
+**compare job**:两个摘要 `diff -u` 无差异(job 绿),即两库留下的状态逐字相同:
+终态 `done`、版本 `6`、事件序列 `claim,start,submit,approve`、验收判定 2 条
+(agent 自评 + 人工判定)、产出 1 条、关口结论 `approved`。
+
 
 ## 8. 本地已验 / 未验(边界说清)
 
@@ -201,6 +248,7 @@ review=approved
   ②两个活库的 schema 是否真的可比;
   ③服务自建 schema 与脚本 schema 是否一致;
   ④MySQL 上的全链断言(版本号、事件序列、关口判定)是否与 SQLite 侧逐字相同。
+- **这四条已由 CI run `47507340194` 全部回答「是」**(见 §7.1 的实测输出)。
 
 **纪律**:CI 红就是红,报监督;不为让 CI 绿而改业务逻辑,不跳过 MySQL job,不改
 脚本凑绿。MySQL 脚本若在 CI 报错,按错误原文改脚本或改模型,并在证据包补记。
@@ -274,7 +322,9 @@ case strings.Contains(err.Error(), "not accepting uploads"),
 ## 11. 遗留
 
 1. **MySQL 首次执行未发生**:CI 首跑之前,MySQL 脚本的正确性只有静态论证,没有
-   运行时证据。这一条已在本包第 8 节写明,不宣称已验证。
+   运行时证据。这一条已在本包第 8 节写明,不宣称已验证。**已由 run
+   `47507340194` 补上运行时证据(§7.1)**:七个脚本在 MySQL 8 上一次跑通,
+   幂等复跑「nothing to apply」,全链摘要与 SQLite 侧逐字相同。
 2. **CI 首跑可能红**:若红,按错误原文处置(优先改脚本/模型的对齐,不动业务逻辑),
    并在 A4/A-CI 证据包补记;不在本包预先宣称绿。(首跑确实红了一次,红在一个与本卡
    无关的既有测试抖动上,见第 10 节;已按该节处置后复跑。)

@@ -89,7 +89,7 @@
 
 ## Task A-CI: 把 MySQL 验证放进 GitHub Actions
 
-- [ ] Task A-CI:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线**甲=脚本分方言**(已报监督,msg_c4c9b1dae945)——证据包 `tasks/evidence/A-CI-evidence.md`
+- [x] Task A-CI:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线**甲=脚本分方言**(已报监督,msg_c4c9b1dae945)——证据包 `tasks/evidence/A-CI-evidence.md`
   - [x] 脚本分方言:`migrations/sqlite/`(7 个,原样搬迁)+ `migrations/mysql/`(7 个,新写);运行器按 `db.Dialector.Name()` 取目录(`migrations.Apply`)
   - [x] 静态漂移检查三层(`migrations/parity_test.go`,每次 `go test ./...` 都跑):方言↔方言、脚本↔服务自建 schema、种子↔种子;当场抓出三处真实漂移并修(001 补 `idx_schedule_rules_due`;两处复合索引补 `priority:1` 修正 gorm 的反序列)
   - [x] 真机闭环两遍(SQLite 侧本地已过):①`internal/httpapi/chain_e2e_test.go`(真 HTTP 真库,含「token 打人工关口 → 403」断言)②`.github/ci/chain.sh`(出厂二进制 + curl)
@@ -97,7 +97,7 @@
   - [x] MySQL 专项硬骨头(`TestTheMySQLStoreRoundTripsTheHardCases`):反斜杠与引号回读、>64KB 长文本(longtext 而非 TEXT)、同版本并发写只许一个赢(行锁路径)
   - [x] 活库 schema 对比(`migrations/live_parity_test.go`):两个活库比 + 服务自建 schema 与脚本 schema 比
   - [x] `migrations/README.md` 方言说明改写,与真实目录结构一致(卡面要求)
-  - [ ] **推远端跑 CI,回填 Actions 链接与结论** —— 本机无 Docker/Podman/MySQL,MySQL 脚本**首次执行**在 CI;CI 红就是红,报监督,不改业务逻辑凑绿
+  - [x] **推远端跑 CI,回填 Actions 链接与结论** —— run `47507340194` 全绿(sqlite ✓ / mysql ✓ / compare ✓),链接 `https://github.com/jiangfire/looplite/actions/runs/47507340194`;MySQL 上七个脚本一次跑通(applied [1 2 3 4 5 6 7])、幂等复跑 nothing to apply、全链摘要与 SQLite 侧逐字相同(done/6/claim,start,submit,approve/2/1/approved)。首跑 `d3c9293` 红在一个与本卡无关的既有测试抖动(`internal/preview` 上传竞态),已只放宽测试断言修之、生产代码零改动,见证据包第 10 节
 
 ## 开放问题(等用户答案)
 

@@ -645,11 +645,11 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 ### Task A-CI
 
-- [ ] **Task A-CI**:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线选**甲=脚本分方言**(已报监督,msg_c4c9b1dae945) —— 理由:两套 DDL 拼写无公共子集(MySQL 8 无 `CREATE INDEX IF NOT EXISTS`,SQLite 不能在 `CREATE TABLE` 里带命名索引),中立脚本只是把差异挪进代码生成器,且与「代码不做迁移、基线一律写 SQL 脚本」的仓库规则冲突;分方言的代价(两份脚本会漂)由机器看:`migrations/parity_test.go` 每次 `go test ./...` 比三层(方言↔方言、脚本↔服务自建 schema、种子↔种子),CI 再比两个活库。
+- [x] **Task A-CI**:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线选**甲=脚本分方言**(已报监督,msg_c4c9b1dae945) —— 理由:两套 DDL 拼写无公共子集(MySQL 8 无 `CREATE INDEX IF NOT EXISTS`,SQLite 不能在 `CREATE TABLE` 里带命名索引),中立脚本只是把差异挪进代码生成器,且与「代码不做迁移、基线一律写 SQL 脚本」的仓库规则冲突;分方言的代价(两份脚本会漂)由机器看:`migrations/parity_test.go` 每次 `go test ./...` 比三层(方言↔方言、脚本↔服务自建 schema、种子↔种子),CI 再比两个活库。
   - 交付:`migrations/sqlite/`(7 个,原样搬迁)+ `migrations/mysql/`(7 个,新写);运行器分方言;`internal/httpapi/chain_e2e_test.go`(真 HTTP 真库全链,含 token 打人工关口 → 403 断言);`.github/ci/chain.sh`(出厂二进制 + curl 同一条链);`.github/workflows/ci.yml`(sqlite / mysql / compare 三 job,`mysql:8` service container,`go-version-file: go.mod`);`migrations/live_parity_test.go`(活库 schema 对比);`migrations/README.md` 方言说明改写。
   - 改过的既有件(已记证据包):`migrations/sqlite/001_baseline.sql` 补 `idx_schedule_rules_due`(模型声明、脚本漏写;001 从未在任何真实环境执行过,属未发布脚本的原位修订);`internal/repo/models.go` 三处复合索引补 `priority:1`(gorm 按 priority 排序,未写 priority 的列默认 10 → 生成成反序列,与脚本正序不符)。
-  - 验收:CI 三 job 绿并给出链接;MySQL 迁移真跑且两库 schema 可比;全链断言两侧都过;两侧摘要(终态/版本/事件数/验收判定数/产出数/关口结论)`diff` 逐字相同;workflow 内无真实凭据。
-  - **边界**:本机无 Docker/Podman/MySQL,MySQL 那 7 个脚本**从未在本地执行过**,CI 是其首次执行;CI 红就是红,报监督,不为绿而改业务逻辑或跳过 MySQL job。证据包 `tasks/evidence/A-CI-evidence.md`。
+  - 验收:**已过(2026-12-05,CI run `47507340194` 全绿**:`https://github.com/jiangfire/looplite/actions/runs/47507340194`)——sqlite / mysql / compare 三 job 全绿;MySQL 上七个脚本一次跑通且幂等复跑「nothing to apply」;全链在两库留下逐字相同的状态(done / 版本 6 / 事件 claim,start,submit,approve / 验收判定 2 / 产出 1 / 关口 approved);两个活库 schema 可比,服务自建 schema 与脚本 schema 一致;workflow 内无真实凭据。
+  - 越界一处(已报备):首跑红在一个与本卡无关的既有测试抖动(`internal/preview` 上传竞态,本地 `-count=500 -cpu=1` 可复现),只放宽测试断言承认两种合法拒绝,生产代码零改动,证据包第 10 节。
 
 ## Risks and Mitigations
 
