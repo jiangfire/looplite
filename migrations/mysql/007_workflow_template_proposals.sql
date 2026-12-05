@@ -16,7 +16,7 @@
 
 CREATE TABLE IF NOT EXISTS `workflow_template_proposals` (
   `id` varchar(64) NOT NULL,
-  `template_id` varchar(64),
+  `template_id` varchar(128),
   `base_version` bigint,
   `proposed_version` bigint,
   `instruction` longtext,
@@ -24,10 +24,10 @@ CREATE TABLE IF NOT EXISTS `workflow_template_proposals` (
   `baseline` longtext,
   `risk` longtext,
   `evaluation` longtext,
-  `status` varchar(24),
+  `status` varchar(32),
   `status_reason` varchar(64),
-  `proposed_by` varchar(64),
-  `decided_by` varchar(64),
+  `proposed_by` varchar(128),
+  `decided_by` varchar(128),
   `decision_note` longtext,
   `rollback` longtext,
   `decided_at` datetime(3) NULL,

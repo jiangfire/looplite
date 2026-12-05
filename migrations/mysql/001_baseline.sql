@@ -21,13 +21,13 @@
 CREATE TABLE IF NOT EXISTS `users` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `staff_id` bigint,
-  `login_name` varchar(64),
+  `login_name` varchar(128),
   `chinese_name` varchar(128),
   `dept_id` bigint,
   `dept_name` varchar(128),
   `platform_role` varchar(32),
   `disabled_at` datetime(3) NULL,
-  `disabled_by` varchar(64) NOT NULL DEFAULT '',
+  `disabled_by` varchar(128) NOT NULL DEFAULT '',
   `created_at` datetime(3) NULL,
   `updated_at` datetime(3) NULL,
   PRIMARY KEY (`id`),
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS `api_tokens` (
 
 CREATE TABLE IF NOT EXISTS `work_orders` (
   `id` varchar(64) NOT NULL,
-  `project_id` varchar(64),
+  `project_id` varchar(128),
   `number` bigint,
   `title` varchar(255),
   `requirement` longtext,
@@ -71,12 +71,12 @@ CREATE TABLE IF NOT EXISTS `work_orders` (
   `parent_issue_id` varchar(64),
   `source_work_order_id` varchar(64),
   `related_work_order_ids` longtext,
-  `flow_template_id` varchar(64),
+  `flow_template_id` varchar(128),
   `flow_template_version` bigint,
   `flow_node_id` varchar(64),
   `status` varchar(32),
   `version` bigint,
-  `claimed_by` varchar(64),
+  `claimed_by` varchar(128),
   `claimed_at` datetime(3) NULL,
   `created_at` datetime(3) NULL,
   `updated_at` datetime(3) NULL,
@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS `work_order_acceptance` (
 CREATE TABLE IF NOT EXISTS `work_order_resources` (
   `work_order_id` varchar(64) NOT NULL,
   `type` varchar(32) NOT NULL,
-  `resource_id` varchar(64) NOT NULL,
+  `resource_id` varchar(128) NOT NULL,
   `version` bigint,
   PRIMARY KEY (`work_order_id`,`type`,`resource_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS `work_order_outputs` (
 CREATE TABLE IF NOT EXISTS `work_order_reviews` (
   `work_order_id` varchar(64) NOT NULL,
   `decision` varchar(32),
-  `reviewer` varchar(64),
+  `reviewer` varchar(128),
   `note` longtext,
   `reviewed_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`)
@@ -151,8 +151,8 @@ CREATE TABLE IF NOT EXISTS `schedule_rules` (
   `name` varchar(255),
   `cron` varchar(128),
   `enabled` boolean,
-  `project_id` varchar(64),
-  `flow_template_id` varchar(64),
+  `project_id` varchar(128),
+  `flow_template_id` varchar(128),
   `title` varchar(255),
   `requirement` longtext,
   `acceptance` longtext,
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS `schedule_rules` (
 CREATE TABLE IF NOT EXISTS `work_order_previews` (
   `id` varchar(64) NOT NULL,
   `work_order_id` varchar(64),
-  `project_id` varchar(64),
+  `project_id` varchar(128),
   `kind` varchar(32),
   `status` varchar(32),
   `source_path` varchar(1024),

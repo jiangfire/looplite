@@ -18,13 +18,13 @@ import "time"
 type userRow struct {
 	ID           int64      `gorm:"column:id;primaryKey;autoIncrement"`
 	StaffID      int        `gorm:"column:staff_id"`
-	LoginName    string     `gorm:"column:login_name;uniqueIndex:uq_users_login;size:64"`
+	LoginName    string     `gorm:"column:login_name;uniqueIndex:uq_users_login;size:128"`
 	ChineseName  string     `gorm:"column:chinese_name;size:128"`
 	DeptID       int        `gorm:"column:dept_id"`
 	DeptName     string     `gorm:"column:dept_name;size:128"`
 	PlatformRole string     `gorm:"column:platform_role;size:32"`
 	DisabledAt   *time.Time `gorm:"column:disabled_at"`
-	DisabledBy   string     `gorm:"column:disabled_by;size:64;not null;default:''"`
+	DisabledBy   string     `gorm:"column:disabled_by;size:128;not null;default:''"`
 	Created      *time.Time `gorm:"column:created_at"`
 	Updated      *time.Time `gorm:"column:updated_at"`
 }
@@ -63,7 +63,7 @@ func (apiTokenRow) TableName() string { return "api_tokens" }
 // are read on their own and not only together with the order.
 type workOrderRow struct {
 	ID                  string     `gorm:"column:id;primaryKey;size:64"`
-	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project,priority:1;size:64"`
+	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project,priority:1;size:128"`
 	Number              int        `gorm:"column:number;index:idx_work_orders_number"`
 	Title               string     `gorm:"column:title;size:255"`
 	Requirement         string     `gorm:"column:requirement;type:longtext"`
@@ -71,12 +71,12 @@ type workOrderRow struct {
 	ParentIssueID       string     `gorm:"column:parent_issue_id;size:64"`
 	SourceWorkOrderID   string     `gorm:"column:source_work_order_id;size:64"`
 	RelatedWorkOrderIDs string     `gorm:"column:related_work_order_ids;type:longtext"`
-	FlowTemplateID      string     `gorm:"column:flow_template_id;index:idx_work_orders_template;size:64"`
+	FlowTemplateID      string     `gorm:"column:flow_template_id;index:idx_work_orders_template;size:128"`
 	FlowTemplateVersion int        `gorm:"column:flow_template_version"`
 	FlowNodeID          string     `gorm:"column:flow_node_id;size:64"`
 	Status              string     `gorm:"column:status;index:idx_work_orders_status;size:32"`
 	Version             int64      `gorm:"column:version"`
-	ClaimedBy           string     `gorm:"column:claimed_by;index:idx_work_orders_claimed_by;size:64"`
+	ClaimedBy           string     `gorm:"column:claimed_by;index:idx_work_orders_claimed_by;size:128"`
 	ClaimedAt           *time.Time `gorm:"column:claimed_at"`
 	Created             *time.Time `gorm:"column:created_at;index:idx_work_orders_project,priority:2"`
 	Updated             *time.Time `gorm:"column:updated_at"`
@@ -100,7 +100,7 @@ func (workOrderAcceptanceRow) TableName() string { return "work_order_acceptance
 type workOrderResourceRow struct {
 	WorkOrderID string `gorm:"column:work_order_id;primaryKey;size:64"`
 	Type        string `gorm:"column:type;primaryKey;size:32"`
-	ResourceID  string `gorm:"column:resource_id;primaryKey;size:64"`
+	ResourceID  string `gorm:"column:resource_id;primaryKey;size:128"`
 	Version     int    `gorm:"column:version"`
 }
 
@@ -121,7 +121,7 @@ func (workOrderOutputRow) TableName() string { return "work_order_outputs" }
 type workOrderReviewRow struct {
 	WorkOrderID string     `gorm:"column:work_order_id;primaryKey;size:64"`
 	Decision    string     `gorm:"column:decision;size:32"`
-	Reviewer    string     `gorm:"column:reviewer;size:64"`
+	Reviewer    string     `gorm:"column:reviewer;size:128"`
 	Note        string     `gorm:"column:note;type:longtext"`
 	ReviewedAt  *time.Time `gorm:"column:reviewed_at"`
 }
@@ -153,12 +153,12 @@ func (workOrderNodeSnapshotRow) TableName() string { return "work_order_node_sna
 // or a lookup filters on. One version of a template is current: the one a
 // new work order binds to.
 type flowTemplateVersionRow struct {
-	TemplateID  string     `gorm:"column:template_id;primaryKey;size:64"`
+	TemplateID  string     `gorm:"column:template_id;primaryKey;size:128"`
 	Version     int        `gorm:"column:version;primaryKey"`
 	Name        string     `gorm:"column:name;size:255"`
 	Current     bool       `gorm:"column:current;index:idx_flow_template_versions_current"`
 	Payload     string     `gorm:"column:payload;type:longtext"`
-	PublishedBy string     `gorm:"column:published_by;size:64"`
+	PublishedBy string     `gorm:"column:published_by;size:128"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
 
@@ -170,12 +170,12 @@ func (flowTemplateVersionRow) TableName() string { return "flow_template_version
 // result of an MCP server definition is stored next to it.
 type resourceVersionRow struct {
 	Type        string     `gorm:"column:type;primaryKey;size:32"`
-	ResourceID  string     `gorm:"column:resource_id;primaryKey;size:64"`
+	ResourceID  string     `gorm:"column:resource_id;primaryKey;size:128"`
 	Version     int        `gorm:"column:version;primaryKey"`
 	Current     bool       `gorm:"column:current;index:idx_resource_versions_current"`
 	Content     string     `gorm:"column:content;type:longtext"`
 	ProbeResult string     `gorm:"column:probe_result;type:longtext"`
-	PublishedBy string     `gorm:"column:published_by;size:64"`
+	PublishedBy string     `gorm:"column:published_by;size:128"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
 
@@ -186,8 +186,8 @@ func (resourceVersionRow) TableName() string { return "resource_versions" }
 type workOrderCommentRow struct {
 	ID          string     `gorm:"column:id;primaryKey;size:64"`
 	WorkOrderID string     `gorm:"column:work_order_id;index:idx_work_order_comments_order;size:64"`
-	Author      string     `gorm:"column:author;size:64"`
-	AuthorKind  string     `gorm:"column:author_kind;size:16"`
+	Author      string     `gorm:"column:author;size:128"`
+	AuthorKind  string     `gorm:"column:author_kind;size:32"`
 	Body        string     `gorm:"column:body;type:longtext"`
 	Mentions    string     `gorm:"column:mentions;type:longtext"`
 	Created     *time.Time `gorm:"column:created_at"`
@@ -202,7 +202,7 @@ type workOrderEventRow struct {
 	ID          string     `gorm:"column:id;primaryKey;size:64"`
 	WorkOrderID string     `gorm:"column:work_order_id;index:idx_work_order_events_order;size:64"`
 	Type        string     `gorm:"column:type;size:32"`
-	Actor       string     `gorm:"column:actor;size:64"`
+	Actor       string     `gorm:"column:actor;size:128"`
 	NodeID      string     `gorm:"column:node_id;size:64"`
 	Detail      string     `gorm:"column:detail;type:longtext"`
 	Created     *time.Time `gorm:"column:created_at"`
@@ -216,8 +216,8 @@ func (workOrderEventRow) TableName() string { return "work_order_events" }
 type workOrderAcceptanceResultRow struct {
 	WorkOrderID  string     `gorm:"column:work_order_id;primaryKey;size:64"`
 	AcceptanceID string     `gorm:"column:acceptance_id;primaryKey;size:64"`
-	Judge        string     `gorm:"column:judge;primaryKey;size:16"`
-	Verdict      string     `gorm:"column:verdict;size:16"`
+	Judge        string     `gorm:"column:judge;primaryKey;size:32"`
+	Verdict      string     `gorm:"column:verdict;size:32"`
 	Note         string     `gorm:"column:note;type:longtext"`
 	JudgedAt     *time.Time `gorm:"column:judged_at"`
 }
@@ -227,7 +227,7 @@ func (workOrderAcceptanceResultRow) TableName() string { return "work_order_acce
 // workOrderWatcherRow is one account or agent following a work order.
 type workOrderWatcherRow struct {
 	WorkOrderID string     `gorm:"column:work_order_id;primaryKey;size:64"`
-	Watcher     string     `gorm:"column:watcher;primaryKey;size:64"`
+	Watcher     string     `gorm:"column:watcher;primaryKey;size:128"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
 
@@ -239,7 +239,7 @@ func (workOrderWatcherRow) TableName() string { return "work_order_watchers" }
 // fill dedicated columns.
 type workflowTemplateProposalRow struct {
 	ID              string     `gorm:"column:id;primaryKey;size:64"`
-	TemplateID      string     `gorm:"column:template_id;index:idx_workflow_template_proposals_template;size:64"`
+	TemplateID      string     `gorm:"column:template_id;index:idx_workflow_template_proposals_template;size:128"`
 	BaseVersion     int        `gorm:"column:base_version"`
 	ProposedVersion int        `gorm:"column:proposed_version"`
 	Instruction     string     `gorm:"column:instruction;type:longtext"`
@@ -247,10 +247,10 @@ type workflowTemplateProposalRow struct {
 	Baseline        []byte     `gorm:"column:baseline;type:longtext"`
 	Risk            []byte     `gorm:"column:risk;type:longtext"`
 	Evaluation      []byte     `gorm:"column:evaluation;type:longtext"`
-	Status          string     `gorm:"column:status;index:idx_workflow_template_proposals_status;size:24"`
+	Status          string     `gorm:"column:status;index:idx_workflow_template_proposals_status;size:32"`
 	StatusReason    string     `gorm:"column:status_reason;size:64"`
-	ProposedBy      string     `gorm:"column:proposed_by;size:64"`
-	DecidedBy       string     `gorm:"column:decided_by;size:64"`
+	ProposedBy      string     `gorm:"column:proposed_by;size:128"`
+	DecidedBy       string     `gorm:"column:decided_by;size:128"`
 	DecisionNote    string     `gorm:"column:decision_note;type:longtext"`
 	Rollback        []byte     `gorm:"column:rollback;type:longtext"`
 	DecidedAt       *time.Time `gorm:"column:decided_at"`
@@ -266,8 +266,8 @@ type scheduleRuleRow struct {
 	Name           string     `gorm:"column:name;size:255"`
 	Cron           string     `gorm:"column:cron;size:128"`
 	Enabled        bool       `gorm:"column:enabled"`
-	ProjectID      string     `gorm:"column:project_id;size:64"`
-	FlowTemplateID string     `gorm:"column:flow_template_id;size:64"`
+	ProjectID      string     `gorm:"column:project_id;size:128"`
+	FlowTemplateID string     `gorm:"column:flow_template_id;size:128"`
 	Title          string     `gorm:"column:title;size:255"`
 	Requirement    string     `gorm:"column:requirement;type:longtext"`
 	Acceptance     []byte     `gorm:"column:acceptance;type:longtext"`
@@ -281,7 +281,7 @@ func (scheduleRuleRow) TableName() string { return "schedule_rules" }
 type workOrderPreviewRow struct {
 	ID              string     `gorm:"column:id;primaryKey;size:64"`
 	WorkOrderID     string     `gorm:"column:work_order_id;uniqueIndex:uq_work_order_previews_order;size:64"`
-	ProjectID       string     `gorm:"column:project_id;index:idx_work_order_previews_project,priority:1;size:64"`
+	ProjectID       string     `gorm:"column:project_id;index:idx_work_order_previews_project,priority:1;size:128"`
 	Kind            string     `gorm:"column:kind;size:32"`
 	Status          string     `gorm:"column:status;index:idx_work_order_previews_status_expiry,priority:1;size:32"`
 	SourcePath      string     `gorm:"column:source_path;size:1024"`

@@ -16,12 +16,12 @@
 
 CREATE TABLE IF NOT EXISTS `resource_versions` (
   `type` varchar(32) NOT NULL,
-  `resource_id` varchar(64) NOT NULL,
+  `resource_id` varchar(128) NOT NULL,
   `version` bigint NOT NULL,
   `current` boolean,
   `content` longtext,
   `probe_result` longtext,
-  `published_by` varchar(64),
+  `published_by` varchar(128),
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`type`,`resource_id`,`version`),
   KEY `idx_resource_versions_current` (`current`)

@@ -38,6 +38,11 @@ writing a script:
   it as a character. The MySQL seed scripts therefore double every backslash
   of a value; the rows they hold are the same rows.
 
+The length of a column is a third thing that differs: SQLite has no length at
+all, MySQL does. `dialect-notes.md` holds the lower bound of every column —
+how wide it has to be, by the shape of the value it holds — and the parity
+test holds the scripts and the row models to those bounds.
+
 ## Rules
 
 - One script per change. Name it `NNN_description.sql`, with `NNN` increasing

@@ -17,8 +17,11 @@ package migrations
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -521,6 +524,200 @@ func TestTheScriptsDescribeTheSchemaOfTheService(t *testing.T) {
 	defer store.Close()
 	model := schemaOfSQLite(t, store)
 	compareSchemas(t, "scripts and models", parseScripts(t, sqliteScripts), model)
+}
+
+// The lower bounds of dialect-notes.md are the floor of every column: a
+// column that holds a wider value must not be declared narrower, neither in
+// the scripts nor in the row models.
+//
+// The bounds come from the shape of the values, not from the declaration of
+// the models, so a model that somebody narrowed — by accident or on purpose
+// — makes this test red instead of quietly truncating data on MySQL.
+func TestTheColumnLengthsRespectTheirLowerBounds(t *testing.T) {
+	bounds := lengthBounds(t)
+	scripts, err := Scripts(DialectMySQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := parseScripts(t, scripts)
+	sizes := modelColumnSizes(t)
+	for _, bound := range bounds {
+		table, column := splitBoundName(bound.column)
+		inScripts := false
+		for _, spec := range schema.tables {
+			if table != "" && spec.name != table {
+				continue
+			}
+			for _, declared := range spec.columns {
+				if declared.name != column {
+					continue
+				}
+				inScripts = true
+				capacity := capacityOf(declared.declared)
+				if capacity > 0 && capacity < bound.width {
+					t.Errorf("the script gives the column %q of the table %q %d characters, "+
+						"the lower bound is %d", column, spec.name, capacity, bound.width)
+				}
+			}
+		}
+		if !inScripts {
+			t.Errorf("the lower bound table names the column %q, but no script declares it",
+				bound.column)
+		}
+		inModels := false
+		for name, columns := range sizes {
+			if table != "" && name != table {
+				continue
+			}
+			size, found := columns[column]
+			if !found {
+				continue
+			}
+			inModels = true
+			if size < bound.width {
+				t.Errorf("the row model declares the column %q of the table %q %d characters, "+
+					"the lower bound is %d", column, name, size, bound.width)
+			}
+		}
+		if !inModels {
+			t.Errorf("the lower bound table names the column %q, but no row model declares it",
+				bound.column)
+		}
+	}
+}
+
+// lengthBound is one row of the lower bound table: the column it speaks
+// about and how wide that column has to be.
+type lengthBound struct {
+	// column is the name of a column, or "table.column" for one column of
+	// one table.
+	column string
+	// width is the lower bound, in characters.
+	width int
+}
+
+// lengthBounds reads the lower bound table out of dialect-notes.md. The table
+// is the gate, so it is read from the file that holds it: there is one copy
+// of the numbers, and the file is the thing a reader looks at.
+func lengthBounds(t *testing.T) []lengthBound {
+	t.Helper()
+	raw, err := os.ReadFile("dialect-notes.md")
+	if err != nil {
+		t.Fatalf("read the lower bound table: %v", err)
+	}
+	bounds := []lengthBound{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if len(cells) != 3 {
+			continue
+		}
+		name := strings.TrimSpace(cells[0])
+		if !strings.HasPrefix(name, "`") {
+			// The head of the table and the rule under it.
+			continue
+		}
+		column := strings.Trim(name, "`")
+		width, err := strconv.Atoi(strings.TrimSpace(cells[1]))
+		if err != nil {
+			t.Fatalf("the lower bound of the column %q is %q, want a number",
+				column, strings.TrimSpace(cells[1]))
+		}
+		bounds = append(bounds, lengthBound{column: column, width: width})
+	}
+	if len(bounds) < 10 {
+		t.Fatalf("the lower bound table holds %d rows, want at least 10: the table is not readable",
+			len(bounds))
+	}
+	return bounds
+}
+
+// splitBoundName splits "table.column" into its two parts. A bound that
+// names a column only speaks about that column in every table.
+func splitBoundName(bound string) (table, column string) {
+	if dot := strings.Index(bound, "."); dot >= 0 {
+		return bound[:dot], bound[dot+1:]
+	}
+	return "", bound
+}
+
+// capacityOf answers how many characters a declared type can hold. A type
+// without a character capacity — an integer, a timestamp — holds no string
+// and is answered with zero.
+func capacityOf(declared string) int {
+	declared = strings.ToLower(strings.TrimSpace(declared))
+	switch {
+	case strings.HasPrefix(declared, "varchar("):
+		width, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(declared, "varchar("), ")"))
+		if err != nil {
+			return 0
+		}
+		return width
+	case declared == "text":
+		return 65535
+	case declared == "mediumtext":
+		return 16777215
+	case declared == "longtext":
+		return 4294967295
+	}
+	return 0
+}
+
+// modelColumnSizes reads the sizes the row models declare, table by table.
+//
+// The size is not visible in the database the service builds for itself — the
+// SQLite driver writes every string as "text" — so the models are read where
+// they are written down. Only the string columns count: a bound is about how
+// many characters a value may hold.
+func modelColumnSizes(t *testing.T) map[string]map[string]int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "internal", "repo", "models.go"))
+	if err != nil {
+		t.Fatalf("read the row models: %v", err)
+	}
+	source := string(raw)
+	tables := map[string]string{}
+	for _, match := range regexp.MustCompile(
+		`func \((\w+)\) TableName\(\) string \{ return "(\w+)" \}`).FindAllStringSubmatch(source, -1) {
+		tables[match[1]] = match[2]
+	}
+	field := regexp.MustCompile("^\\s*\\w+\\s+string\\s+`gorm:\"([^\"]*)\"`")
+	column := regexp.MustCompile(`column:([a-z_]+)`)
+	size := regexp.MustCompile(`size:(\d+)`)
+	sizes := map[string]map[string]int{}
+	for _, block := range regexp.MustCompile(`(?s)type (\w+) struct \{(.*?)\n\}`).FindAllStringSubmatch(source, -1) {
+		table, found := tables[block[1]]
+		if !found {
+			continue
+		}
+		for _, line := range strings.Split(block[2], "\n") {
+			match := field.FindStringSubmatch(line)
+			if match == nil {
+				continue
+			}
+			name := column.FindStringSubmatch(match[1])
+			width := size.FindStringSubmatch(match[1])
+			if name == nil || width == nil {
+				continue
+			}
+			if sizes[table] == nil {
+				sizes[table] = map[string]int{}
+			}
+			value, err := strconv.Atoi(width[1])
+			if err != nil {
+				continue
+			}
+			sizes[table][name[1]] = value
+		}
+	}
+	if len(sizes) < 10 {
+		t.Fatalf("the row models hold %d tables with sized columns, want at least 10: "+
+			"the models moved, point the reader at the file they live in now", len(sizes))
+	}
+	return sizes
 }
 
 // schemaOfSQLite reads the schema of a database that the service built for

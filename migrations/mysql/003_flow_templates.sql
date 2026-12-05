@@ -15,12 +15,12 @@
 -- another default would cut a Chinese character or an emoji short.
 
 CREATE TABLE IF NOT EXISTS `flow_template_versions` (
-  `template_id` varchar(64) NOT NULL,
+  `template_id` varchar(128) NOT NULL,
   `version` bigint NOT NULL,
   `name` varchar(255),
   `current` boolean,
   `payload` longtext,
-  `published_by` varchar(64),
+  `published_by` varchar(128),
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`template_id`,`version`),
   KEY `idx_flow_template_versions_current` (`current`)

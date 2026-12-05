@@ -16,8 +16,8 @@
 CREATE TABLE IF NOT EXISTS `work_order_comments` (
   `id` varchar(64) NOT NULL,
   `work_order_id` varchar(64),
-  `author` varchar(64),
-  `author_kind` varchar(16),
+  `author` varchar(128),
+  `author_kind` varchar(32),
   `body` longtext,
   `mentions` longtext,
   `created_at` datetime(3) NULL,
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS `work_order_events` (
   `id` varchar(64) NOT NULL,
   `work_order_id` varchar(64),
   `type` varchar(32),
-  `actor` varchar(64),
+  `actor` varchar(128),
   `node_id` varchar(64),
   `detail` longtext,
   `created_at` datetime(3) NULL,
@@ -42,8 +42,8 @@ CREATE TABLE IF NOT EXISTS `work_order_events` (
 CREATE TABLE IF NOT EXISTS `work_order_acceptance_results` (
   `work_order_id` varchar(64) NOT NULL,
   `acceptance_id` varchar(64) NOT NULL,
-  `judge` varchar(16) NOT NULL,
-  `verdict` varchar(16),
+  `judge` varchar(32) NOT NULL,
+  `verdict` varchar(32),
   `note` longtext,
   `judged_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`,`acceptance_id`,`judge`)
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS `work_order_acceptance_results` (
 
 CREATE TABLE IF NOT EXISTS `work_order_watchers` (
   `work_order_id` varchar(64) NOT NULL,
-  `watcher` varchar(64) NOT NULL,
+  `watcher` varchar(128) NOT NULL,
   `created_at` datetime(3) NULL,
   PRIMARY KEY (`work_order_id`,`watcher`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
