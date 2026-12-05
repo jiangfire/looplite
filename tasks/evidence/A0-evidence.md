@@ -476,8 +476,6 @@ web/login.js  <-  web/login.js
 **looplite-native:27**(A0 新写或位置改写)
 
 ```
-tasks/evidence/content_check.py
-tasks/evidence/content_match.py
 .codegraph/.gitignore
 cmd/looplite/handover_unix_test.go
 internal/authsession/authsession.go
@@ -497,6 +495,8 @@ migrations/README.md
 tasks/evidence/A0-evidence.md
 tasks/evidence/attribution.py
 tasks/evidence/closure_table.py
+tasks/evidence/content_check.py
+tasks/evidence/content_match.py
 tasks/evidence/deletion_check.py
 tasks/evidence/link_check.py
 tasks/evidence/tree_count.py
