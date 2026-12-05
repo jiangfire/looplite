@@ -18,12 +18,12 @@
 |---|---|
 | A0 代码提交 | `eaa19cf` — `refactor(A0): 大删到骨架——删上游执行面与前端,保留面逐文件重写,上游逐字代码清零` |
 | 证据包提交 | `ca6d022` — `docs(A0): 补 A0 证据包与清单,记 A6 保留面落地偏差` |
-| 许可声明更正提交 | `__LICENSE_COMMIT__` — `fix(A0): 按 Owner 裁决删除上游 MIT 声明,补路径无关的内容比对复核` |
+| 许可声明更正提交 | `de0f147` — `fix(A0): 按 Owner 裁决删除上游 MIT 声明,补路径无关的内容比对复核` |
 | 提交前 tip | `d8927500f60dcdedf368ee64f8e992c914aea0c0` |
 | origin tip(推送前) | `ec3a0c7394310d961bf05477a4a33068604a595b` |
-| 推送 | **已推送**(普通 push,非强推)。A4 拥有历史重写与强推;本次只把已落地的 commit 备份到远端 |
-| origin tip(推送后) | `__ORIGIN_TIP__` |
-| A0 diff 规模 | 2990 files changed, 7398 insertions(+), 737318 deletions(-) |
+| 推送 | **已推送**:`git push origin main` 一次普通 push,`ec3a0c7..de0f147`(快进,非强推)。A4 拥有历史重写与强推;本次只把已落地的 commit 备份到远端 |
+| origin tip(推送后) | `de0f14726deb99fbf105718aa5d52534c93ac52b` —— 即上面的「许可声明更正提交」。本文件所在提交(证据补记)紧随其后,已一并推送,`git ls-remote --heads origin` 可查 |
+| A0 diff 规模 | `eaa19cf`:2990 files changed, 7398 insertions(+), 737318 deletions(-) —— 其中 737318 行删除即本次大删;`de0f147`(许可声明更正 + 两个比对脚本):10 files changed, 512 insertions(+), 141 deletions(-) |
 
 > **上游代码仍存在于公开历史,尚未清除。**`07bab9c` 导入 commit 仍把上游 3066 文件 /
 > 775073 行推入公开历史,可用 `git show 07bab9c:<path>` 取回。历史剔除由 Task A4 负责
@@ -38,7 +38,7 @@
 测量脚本:`tasks/evidence/tree_count.py`,同一份脚本、同一口径测前后。文件清单口径为
 `git ls-files`(含未跟踪且未忽略的文件),故 `.codegraph/.gitignore` 在内。
 
-| 口径 | 之前(`d892750`) | 之后(`A0 最终树`) | 变化 |
+| 口径 | 之前(`d892750`) | 之后(`de0f147`) | 变化 |
 |---|---|---|---|
 | GO 文件数 | 1529 | 82 | -1447(-94.6%) |
 | GO 行数 | 328097 | 13566 | -314531(-95.9%) |
@@ -54,7 +54,7 @@
 
 ```bash
 python tasks/evidence/tree_count.py --ref d892750
-python tasks/evidence/tree_count.py --ref <A0 最终提交>
+python tasks/evidence/tree_count.py --ref de0f147
 ```
 
 ---
