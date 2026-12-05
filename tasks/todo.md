@@ -18,15 +18,21 @@
 ## Phase A0: 大删到骨架
 
 - [ ] Task A0: 大删到骨架
+  - 前置:preview 路线裁决 = 甲(瘦身重写),理由与实测依据见 plan.md「preview 路线裁决」节
   - [ ] 删 internal/runtime(258)、internal/engine(162)、internal/gitwork(47)、internal/managedcli(31)、internal/gatemcp、internal/procwatch、internal/schedule
-  - [ ] 删 internal/httpapi 全部(只留路由装配骨架)
-  - [ ] 删 internal/domain 除流程词汇子集(workflow.go/verification.go/catalog.go)+ 新模型(工单/资源/模板版本)外全部
-  - [ ] 删 internal/repo 除装配/迁移骨架 + 凭据加解密基元 + 通用列表/分页基元外全部
-  - [ ] 删 internal/application 操作清单(只留骨架类型)
-  - [ ] 删 web 除最小静态壳(登录页 + 空 index)+ previewui 外全部;删 chatbot 全部
+  - [ ] 删 internal/httpapi 全部文件,只留 server.go 裁成的路由装配骨架(Server + New + GET /api/health)
+  - [ ] 删 internal/domain:只留 preview.go / user.go / workflow.go / verification.go / catalog.go 五个文件,按 plan.md A.6.1 的符号表裁剪;其余文件(含 _test.go)全删
+  - [ ] 新建 internal/domain/workorder.go:WorkOrder(照规格一)/ WorkOrderOutput / WorkOrderResource / AcceptanceItem / WorkOrderPreview / 工单状态常量
+  - [ ] 删 internal/repo:只留 plan.md A.6.2 表中的文件,其余全删;新建 pagination.go 承接 clampPageLimit
+  - [ ] 删 internal/application 操作清单(只留骨架类型);必须删 sandboxes_list / sandboxes_save / sandboxes_delete(operations.go:78-80)
+  - [ ] 删 internal/preview 的 repository_build.go / picker.go / devserver.go;删 web/previewui
+  - [ ] 删 web 除最小静态壳(登录页 + 空 index)外全部;删 chatbot 全部
   - [ ] 删 migrations 上游专属部分;删 docs/scripts/skills 上游部分
-  - [ ] 留:apperr/config/credcrypt/cronexpr/fslock/authsession/preview/mcpclient/mcpserver
-  - 验收:①go build ./... && go vet ./... 绿;②go 与前端文件数/行数实测数字写进证据包;③厂商零保留四条 grep 逐条列 文件:行号+理由;④无空壳包、无残留 import、go mod tidy 两次后 diff 为空;⑤上游逐字代码清零(基准 revision = 上游 HEAD 1c48c25293147337c9d8ff9ef1fd6b923140a810,与导入 commit 交集 3042 文件;逐字相同文件数与忽略改名后实质等同文件数目标均为 0,非 0 须逐条列 文件:行号+理由);⑥许可声明:licenses/LoopForge-LICENSE 保留、根 LICENSE 保留不动、README License 段改写、THIRD_PARTY_NOTICES.md 删已失效 Superpowers 条目(web/monaco、vscode-web、vendor 删除时其许可一并清理,保留的 vendored 件 LICENSE 随件保留);⑦证据包标注「上游代码仍存在于公开历史,尚未清除」
+  - [ ] 删 cmd/looplite-gate-mcp;改名 cmd/agentflow → cmd/looplite、cmd/agentflow-mcp → cmd/looplite-mcp
+  - [ ] 删 internal/repo/codebuddy_sponsor.go 与 internal/repo/adapter.go
+  - [ ] 留:apperr/config/credcrypt/cronexpr/fslock/authsession/preview/mcpclient/mcpserver/application(骨架)/testutil
+  - [ ] internal/testutil 处置:保留 RequireSymlink 与统一 skip 原因字符串;明确不引入 junction 降级(Windows Go 1.23+ junction 报为 ModeIrregular,不满足 archive.go:209 的 ModeSymlink 拒绝断言)—— 理由见 plan.md A.6.4
+  - 验收:①go build ./... && go vet ./... 绿;②go 与前端文件数/行数实测数字写进证据包;③厂商零保留四条 grep 逐条列 文件:行号+理由;④无空壳包、无残留 import、go mod tidy 两次后 diff 为空;⑤上游逐字代码清零(基准 revision = 上游 HEAD 1c48c25293147337c9d8ff9ef1fd6b923140a810,与导入 commit 交集 3042 文件;逐字相同文件数与忽略改名后实质等同文件数目标均为 0,非 0 须逐条列 文件:行号+理由);⑥许可声明:licenses/LoopForge-LICENSE 保留、根 LICENSE 保留不动、README License 段改写、THIRD_PARTY_NOTICES.md 删已失效 Superpowers 条目(web/monaco、vscode-web、vendor 删除时其许可一并清理,保留的 vendored 件 LICENSE 随件保留);⑦证据包标注「上游代码仍存在于公开历史,尚未清除」;⑧**保留闭包自洽**:逐包列直接内部依赖并标注是否在保留清单内,清单外依赖 = 失败(除非同批重写或删除),基线表见 plan.md 验收第 8 条
 
 ## Phase A1: 骨架自洽
 

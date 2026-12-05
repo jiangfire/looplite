@@ -364,13 +364,157 @@ MIT 义务的分量取决于**最终树里还剩多少上游逐字代码**,与�
 - 与导入 commit `07bab9c` 的文件清单交集:**3042 文件**
 - 基准未确定前不得声称「零上游逐字代码」。执行方已用 60 个抽样文件做字节比对(还原 `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 后与上游逐字节 md5 对比):`1c48c252` 命中 60/60,`5d719072` 命中 59/60,`9c1a63ad` 与 `040ccfb7` 各命中 51/60 —— 基准确认为 `1c48c252`。
 
+## preview 路线裁决(A0 前置,2026-12-05)
+
+监督就 preview 提出三条路线,要求先裁决再开 A0。**结论:取甲(preview 瘦身重写)**,理由与最小保留形态如下,全部基于实测。
+
+### A.1 监督给出的耦合前提需更正三处
+
+| 监督表述 | 实测结果 | 证据 |
+|---|---|---|
+| `repo.Run` 是 internal/repo 的包级标识符 | 不是。它是 `preview.Repository` 接口的方法 `Run(id string) (domain.Run, bool)`,实现方是 `RunsRepo.Run` | internal/repo/runs.go:311 |
+| `repo.Name` / `repo.WorkspaceDir` 是 internal/repo 的符号 | 不是。它们是 `internal/preview/repository_build.go` 内一个**局部变量** `repo` 的字段,该变量类型为 `domain.PreviewRepository`,与 internal/repo 无关 | internal/preview/repository_build.go |
+| internal/repo 与 internal/preview 互相耦合 | **不耦合**。internal/repo **不 import** internal/preview | 见 A.2 依赖表 |
+
+真实耦合路径是 **preview → domain**,加 repo 层两处写 `runs` 表的清理锁(`SetRunWorkspaceCleanupHold` / `ClearRunWorkspaceCleanupHold`)与 `PreviewByRun`。这三处在甲路线下一并删除。
+
+### A.2 internal/preview 的依赖面(逐文件实测)
+
+非测试文件 14 个:
+
+| 类别 | 文件 | 说明 |
+|---|---|---|
+| 零 internal 依赖 | archive.go、config.go、hardlink_unix.go、hardlink_windows.go、path.go、store.go、store_db.go | 打包/解包/校验、blob 存储、路径消毒 —— 产出物内核,与 run 无关 |
+| 只依赖 domain(不含 run 概念) | download.go、gateway.go、repository.go | 供给与下载 |
+| 依赖 domain 且含 run 概念 | service.go | 781 行,其中 **607 行** run 绑定、128 行 run 无关 |
+| 平台替人构建件 | repository_build.go | `InspectRepositoryBuild` 探测工作区并生成前端构建计划 |
+
+internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/repo`(**仅 4 个测试文件**)、`internal/testutil`(**仅 2 个测试文件**)、`web/previewui`(picker.go、repository_build.go)。
+
+### A.3 三条路线的实测对比
+
+| 判据 | 甲(瘦身重写) | 乙(整体删除) | 丙(原样保留) |
+|---|---|---|---|
+| D9「preview 保留」(用户拍板) | 符合 | **违反** | 符合 |
+| 验收 3(厂商零保留) | 符合 | 符合 | **违反**(A.3.1) |
+| 验收 5(上游逐字清零) | 需重写全部保留面 | 符合 | **违反**(A.3.2) |
+| 保留后的 domain 闭包 | **5 文件** | 0 | **25 文件** |
+| A0 末 build/vet 绿 | 可达 | 可达 | 可达,但验收 3/5 不过 |
+
+**A.3.1 丙被验收 3 否决** —— preview 的 domain 闭包内命中「厂商名作为一等公民标识」的实测点:
+
+| 位置 | 内容 |
+|---|---|
+| internal/domain/preview.go:38 | `PreviewBuildExecutor = "codebuddy"` |
+| internal/domain/preview.go:36-41 | `PreviewBuildNodeID = "af-preview-build"`、`PreviewBuildAgentID = "af-preview-builder"`、`PreviewBuildEdgeID = "af-preview-build-edge"`(`af-` 品牌残留) |
+| internal/domain/runner.go:186 | `RunnerVersionCodeBuddyBaseURL = "0.11.2"` |
+| internal/domain/runner.go:659-661 | `copyInvocation.CodeBuddyAPIKey / CodeBuddyBaseURL / CodeBuddyInternetEnvironment` |
+| internal/domain/agent.go:14 | `"codebuddy"` 厂商映射表 |
+| internal/domain/agent.go:28 | `AgentCLIExecutorKinds = ["opencode","cursor","agy","kimi","pi","dsh","zcode"]` |
+| internal/domain/user.go | `User.CodeBuddyAPIKey / CodeBuddyBaseURL / CodeBuddyModels / ClaudeCode* / Codex* / AgentCLICredentials` |
+| internal/domain/project.go、project_credential.go | `CodeBuddy*` 字段与 13 个厂商 env 前缀(`AGY_`/`ANTHROPIC_`/`CLAUDE_`/`CODEBUDDY_`/`CODEX_`/`CURSOR_`/`DEEPSEEK_`/`GEMINI_`/`KIMI_`/`OPENAI_`/`OPENCODE_`/`ZCODE_`) |
+| internal/preview/devserver.go:101 | `"af_"` 前缀 |
+
+另有独立于 preview 的两处厂商命中,A0 一并删除:`internal/repo/codebuddy_sponsor.go`(平台共享 CodeBuddy Key)、`internal/repo/adapter.go:14-16`(`"codebuddy-hooks-v1"` / `"codebuddy-otel-v1"`)。
+
+**A.3.2 丙被验收 5 否决** —— 验收 5 是**字节级**判据,不区分「run 绑定部分」与「run 无关部分」:文件与上游逐字节相同即计入命中。internal/preview 30 个受检文件中 **19 个逐字节相同 + 4 个忽略改名后实质等同**,共 23 个。保留即失败。
+
+**A.3.3 乙被 D9 否决** —— D9 是用户拍板「preview(产出预览)保留」;乙会删掉人工关口(D22)所需的产出预览能力,并使开放问题 1(工单产出上传文件)只剩「仅链接」一条路。乙不是「工作量最小」,是把已拍板保留的能力删掉,属越界。
+
+### A.4 甲的真实成本(更正监督的 40%~50% 估计)
+
+监督估计「preview 需重写 40%~50%」。实测:**验收 5 是字节级判据**,所以甲必须重写 internal/preview 保留面上的**全部 23 个上游同构文件**(19 逐字 + 4 实质等同),而不仅是 run 绑定那部分。service.go 的 607/781 行 run 绑定只是其中一项。
+
+### A.5 甲的收益(选它的实质理由)
+
+甲把 preview 的 domain 闭包从 **25 文件 / 126 符号**压到 **5 文件**:
+
+| 闭包 | 文件数 | 符号数 |
+|---|---|---|
+| 现状 / 丙 | 25 | 126 |
+| 甲 | **5** | 见 A.6.1 |
+
+被甲删掉的 20 个 domain 文件含全部厂商件与全部干活方模型:agent.go、artifact_blob.go、assets.go、assistant*.go、evolution.go、group_*.go、https_host.go、knowledge_ref.go、notification*.go、observability.go(`ExecutionModeRunner`)、preview_build.go、preview_detect.go、project*.go、repository_preview.go、requirement.go、run*.go、runner*.go、schedule_execution.go、shared_schedule.go、space.go、task.go、work_branch.go、workspace_*.go。
+
+### A.6 甲的最小保留形态(A0 按此执行,供核)
+
+**保留并重写**(internal/preview,11 个文件):archive.go、config.go、download.go、gateway.go、hardlink_unix.go、hardlink_windows.go、path.go、repository.go(接口重键)、service.go(去 run 绑定)、store.go、store_db.go。
+
+**删除**:
+- `repository_build.go` —— 平台侧「探测工作区 + 生成前端构建计划」,属平台替人干活(D30/D31 范围外);它同时是 `domain.DetectFrontendProject` 与 `domain.SafeWorkspaceRelPath` 在 preview 侧的唯一消费者,二者随之失去保留理由。
+- `picker.go` —— 多站点切换器,与 repository_build.go 同源。
+- `devserver.go` —— 6 个导出符号的唯一调用方是 `internal/httpapi/browser_devserver.go`(A0 全删),留即死码;该文件同时携带 `"af_"` 品牌残留。
+- `web/previewui`(index.go / index_test.go / sites.css / theme.js)—— 唯一 import 方是 picker.go 与 repository_build.go;两文件删后 previewui 无消费者,属验收 4 的「空壳包」。
+  > **此项修正了 A0 留清单中的「previewui」**:原留清单写「web 除最小静态壳与 previewui 外全部」,在甲路线下 previewui 无消费者,故改为**删**。若监督判定多站点产出预览必须保留,此项回退,连同 picker.go 与 domain/repository_preview.go 一并保留 —— 但那需要「站点清单由工单声明」的新模型,属 A2 范围,不属 A0。
+
+**重键**(preview 挂到工单,不再挂 run):
+- `domain.RunPreview` → `domain.WorkOrderPreview`,主键 `run_id` → `work_order_id`。
+- `internal/repo/previews.go` 删 `SetRunWorkspaceCleanupHold` / `ClearRunWorkspaceCleanupHold`(写 `runs` 表)/ `PreviewByRun`;其余读写改用 `work_order_id`。
+- `domain.PreviewContract` 删 `ExecutorID` / `Model`(预览件不再由平台指定执行器与模型)。
+
+**随甲删除的 domain 符号**:Run、RunPreview、RunnerTask、RunnerTaskActionArchivePreview、RunnerTaskSuccess、RunnerPreviewArchiveSpec、RunnerWorkspaceFacts、ExecutionModeRunner、RepositoryPreviewBuild、BuiltPreviewSource、HasRepositorySites、SafeWorkspaceRelPath、DetectFrontendProject、RepositoryPreviewSitesDir、RepositoryPreviewSiteDir、PreviewRepository、AssistantDefaults、AgentCLICredential、CLIModel。
+
 ## Task List(新序列)
 
 ### Phase A0:大删到骨架
 
 - [ ] **Task A0: 大删到骨架(替代原 A1+A2)**
-  **删**:internal/runtime、internal/engine、internal/gitwork、internal/managedcli、internal/gatemcp、internal/procwatch、internal/schedule;internal/domain 中除流程词汇子集与本轮新模型外的全部;internal/repo 中除装配/迁移骨架与基元外的全部;internal/httpapi 全部(只留路由装配骨架);internal/application 的操作清单(只留骨架类型);web 除最小静态壳与 previewui 外全部;chatbot 全部;migrations 上游专属部分;docs/scripts/skills 上游部分。
-  **留**:internal/apperr、internal/config、internal/credcrypt、internal/cronexpr、internal/fslock、internal/authsession、internal/preview、internal/mcpclient、internal/mcpserver、internal/application(骨架类型)、internal/domain 流程词汇子集(workflow.go / verification.go / catalog.go)+ 本轮新模型(工单/资源/模板版本)、internal/repo 的 SQLite/GORM 装配与迁移骨架 + 凭据加解密仓储基元 + 通用列表/分页查询基元、cmd/looplite、cmd/looplite-mcp。
+  **前置**:preview 路线已裁决为甲(见「preview 路线裁决」节)。本卡保留清单按该裁决执行,保留清单**按符号列明,不按文件名** —— 文件名清单会漏掉跨文件符号依赖,导致 A0 末 build 红。
+
+  **删**:
+  - 包:internal/runtime、internal/engine、internal/gitwork、internal/managedcli、internal/gatemcp、internal/procwatch、internal/schedule、chatbot(全删)。
+  - internal/httpapi:除 `server.go`(裁到路由装配骨架:Server struct + New + 路由装配 + `GET /api/health`)外**全部文件删除**。
+  - internal/domain:只留 A.6.1 的 5 个文件,其余全部文件(含同名 `_test.go`)删除。
+  - internal/repo:只留 A.6.2 的文件,其余全部删除。
+  - internal/preview:删 repository_build.go、picker.go、devserver.go;删 web/previewui(理由见「preview 路线裁决」A.6)。
+  - internal/application:操作清单全删,只留骨架类型。**必须删掉 `sandboxes_list` / `sandboxes_save` / `sandboxes_delete` 三条操作**(internal/application/operations.go:78-80),否则验收 3 失败。
+  - internal/repo 内厂商专件:`codebuddy_sponsor.go`(平台共享 CodeBuddy Key)、`adapter.go`(`"codebuddy-hooks-v1"` / `"codebuddy-otel-v1"`)。
+  - web:只留最小静态壳(登录页 + 空 index)。
+  - migrations:删上游专属部分;docs/scripts/skills:删上游部分。
+  - cmd:删 `cmd/looplite-gate-mcp`(依赖已删的 internal/gatemcp)。**改名**:`cmd/agentflow` → `cmd/looplite`,`cmd/agentflow-mcp` → `cmd/looplite-mcp`(现树无 `cmd/looplite` 目录,原留清单的目录名与树不符;改名后按 D2 口径对外为 `looplite` / `looplite-mcp`)。
+
+  **留 —— A.6.1 internal/domain(保留 5 个文件,按符号列明)**
+
+  | 文件 | 保留的符号 | 必须删除的符号/字段 |
+  |---|---|---|
+  | `preview.go` | `PreviewID`、`PreviewContract`(去 ExecutorID/Model)、`PreviewSession`、`NormalizePreviewBackendURL`、`ErrInvalidPreviewBackendURL`、状态常量 8 个(`PreviewPending`/`PreviewArchiving`/`PreviewReady`/`PreviewSkipped`/`PreviewFailed`/`PreviewExpired`/`PreviewDeleting`/`PreviewDeleted`)、`PreviewKindStatic`、`PreviewMaxRetentionSec` | `PreviewBuildNodeID`、`PreviewBuildAgentID`、`PreviewBuildExecutor`、`PreviewDefaultModel`、`PreviewDefaultSource`、`PreviewBuildEdgeID`(`af-`/`codebuddy` 残留) |
+  | `user.go` | `User`(只留 `ID`/`StaffID`/`LoginName`/`ChineseName`/`DeptID`/`DeptName` 六字段,正是 authsession `ToDomain()` 复制的字段)、`IsPlatformAdmin` | `CodeBuddy*`、`ClaudeCode*`、`Codex*`、`AgentCLICredentials`、`AssistantDefaults`、`CLIModel`/`AgentCLICredential` 及其一切厂商凭据/模型目录字段 |
+  | `workflow.go` | `WorkflowDefinition`、`WorkflowNode`、`WorkflowEdge`、`WorkflowCondition`、`WorkflowRequirement`、`ArtifactContract`、`Position`、`VerificationGate`、`DefinitionRevision`、`WorkflowSharing`、`WorkflowMetrics`、`WorkflowNodeMetric`、`RunSummary` | `WorkflowDefinition` 的 `GroupSOPHandoff`/`GroupCompletion`/`GroupMembers`/`SOPCheckpoint`/`GroupHistory`/`GroupPlan`/`CollaborationMode`/`TaskTitle`/`Notifications`/`SandboxProfileID`/`AutoSelectSandbox`/`BrowserVerification`/`SandboxSnapshot`/`ExecutorDefaults`/`RoutingRoleFingerprints` 字段,以及整段 `UnmarshalJSON`(它整段做 sandbox 迁移);`WorkflowNode` 的 `KnowledgeRefs`/`Notifications` 与 node 级 `SandboxProfileID`/`RunOnWorkspaceRebuild`/`LegacyPreparation` 字段 |
+  | `verification.go` | 整文件保留(`VerificationModeMR`、`ValidateVerificationGate`、`SplitVerificationGates`、`CommandNeedsRepository` 等) | — |
+  | `catalog.go` | `CatalogOwned`、`CatalogSharedWith`、`CatalogVisible`、`KeepCatalogProjectID`、`AssetVisible` | `RunProjectID`(引用 `Run`) |
+
+  **A0 新建 `internal/domain/workorder.go`**:`WorkOrder`(照「规格一」)、`WorkOrderOutput`、`WorkOrderResource`、`AcceptanceItem`、`WorkOrderPreview`(替代 `RunPreview`,主键 `work_order_id`)、工单状态常量。
+  > 新增理由:preview 重键后要挂在工单上,若 A0 不建工单类型,preview 无处可挂、A0 末 build 不自洽。规格一的字段清单已在本文件「规格一」落盘,A0 只落类型与表结构;认领 CAS、验收判定、协同七件套等业务逻辑在 A2。
+
+  **留 —— A.6.2 internal/repo(按符号列明)**
+
+  | 文件 | 保留 | 删除/迁出 |
+  |---|---|---|
+  | `repo.go` | `deps{DB}`、`Store`、`newStore`、`Open`、`Close`、`isMySQL`、`sqlJSONText`、`sqlPayloadJSONText`、`locking` | `sqlExecutionContextJSONText`(run 概念);`Store` 的 28 个领域 repo 嵌入只留 `PreviewsRepo`/`UsersRepo`/`TokensRepo` |
+  | `payload.go` | `payloadOne`、`payloadList`、`upsert`、`upsertColumns`、`insertIgnore`、`timePtr`、`jsonBytes`、`jsonUnmarshal` | — |
+  | `pagination.go`(新建) | `clampPageLimit`(从 runs.go:2062 迁出) | — |
+  | `models.go` | 保留表的 row 类型(`userRow`、`apiTokenRow`、`workOrderRow`、`workOrderPreviewRow`、`previewSessionRow`、`previewBlobRow` 等) | `platformCodeBuddyKeyRow`、`sandboxRow`、`runRow`、`runnerTaskRow` 及其余上游 row |
+  | `automigrate.go` | `autoMigrateIncremental`、`allModels()`(裁剪到保留表) | — |
+  | `opentest.go` | `OpenTest`、`seedTestDefaults`(裁剪:不再 seed sandbox/agent/executor) | `TestNativeSandboxID`、`UseSandboxVisibleTempDir`;`testCredentialKeyring` 的字面量 `"agentflow-test-credential-key-32"` **必须改写**(当前与上游逐字节相同,会命中验收 5) |
+  | `previews.go` | `PreviewsRepo` 工单重键后的读写:`PutPreview`/`ClaimPreviewArchive`/`MarkPreviewReadyIfArchiving`/`FailPreviewIfOpen`/`Preview`/`PreviewsByStatus`/`ExpiredReadyPreviews`/`MarkPreviewAccessed`/`UpdatePreviewBackendURL`/`PutPreviewSession`/`PreviewSessionByTokenHash`/`RevokePreviewSession`/`TouchPreviewSession`/`DeletePreview`/`CountReadyStorageKey`/`PutPreviewBlob`/`PreviewBlob`/`DeletePreviewBlob`/`NewPreviewID`/`PreviewNotFound` | `SetRunWorkspaceCleanupHold`、`ClearRunWorkspaceCleanupHold`(写 `runs` 表)、`PreviewByRun` |
+  | `users.go`(裁剪) | 身份与管理员:`User` 读、`PlatformAdmin` 增删查 | 厂商凭据与模型目录相关方法 |
+  | `tokens.go` | `TokensRepo`(API token + credcrypt) | — |
+  | `bot_credentials.go`(裁剪) | `SetCredentialKeyring`、`credentialKeyring`、`ErrCredentialKeyMissing`(凭据加解密仓储基元) | 其余 bot 会话/草稿/身份件 |
+
+  **删的 internal/repo 文件**:除上表外全部 —— analytics*.go、assistant*.go、bot_*.go、catalog*.go、generic_*.go、codebuddy_sponsor.go、conversation_sandbox.go、delivery.go、engine_instances.go、evolution*.go、git_*.go、hash.go、integration_lock.go、insights.go、issue*.go、knowledge*.go、local_accounts.go、mcp_files.go、notification*.go、project_*.go、requirement.go、rooms.go、run_*.go、runner_*.go、runs*.go、sandbox_defaults.go、schedule_*.go、shared_schedule*.go、skill_files.go、spaces.go、ssh_host_trust.go、tasks.go、user_assistant_defaults.go、workspace_*.go、adapter.go;`dbtime.go` 保留时间基元(`dbNowUS`/`nowUSExpr`/`dbNowUSSQL`),删 `retryBotDeadlock`/`RetryDeadlock`/`dbClockOverrideUS`(bot 死锁重试专件)。
+
+  **留 —— A.6.3 其余保留包**:internal/apperr、internal/config、internal/credcrypt、internal/cronexpr、internal/fslock、internal/authsession、internal/preview、internal/mcpclient、internal/mcpserver、internal/application(骨架类型)、internal/testutil、docs/api。
+
+  **留 —— A.6.4 internal/testutil 的处置**
+
+  现状:`internal/testutil/testutil.go` 共 22 行、1 个符号 `RequireSymlink(t *testing.T)`,无内部依赖;该文件**不是上游件**(上游无此文件),故不受验收 5 约束。
+  调用方实测:runtime 25 文件、managedcli 3、gitwork 2、engine 2、preview 2(共 70 处调用点)。A0 删掉前四类后,**preview 是唯一剩余调用方**(`archive_test.go:31`、`service_cases_test.go:491`)。
+
+  处置:
+  1. **保留该 helper,保留统一跳过原因字符串**(`"symlinks unavailable on this platform/user: %v"`)。「统一 helper + 统一 skip 原因」这半是 B 桶约定中**当前唯一存在**的一半,且是 preview 两个测试的依赖,必须保留。
+  2. **不引入 junction 降级**。理由三条,均实测:(a) 全仓**不存在任何 junction 代码**(grep 无命中);(b) `os.Symlink` 无法创建 junction,只能 `cmd /c mklink /J` 拉外部进程,与「测试内建符号链接」的语义相反;(c) **Windows 上 Go 1.23+ 的 `os.Lstat` 把 junction(`IO_REPARSE_TAG_MOUNT_POINT`)报为 `ModeIrregular`,只有 `IO_REPARSE_TAG_SYMLINK` 才是 `ModeSymlink`** —— 而 preview 两个测试恰恰用 RequireSymlink 来证明**拒绝**符号链接(`archive.go:209` 的 `mode&os.ModeSymlink != 0`)。若降级成 junction,该断言不再成立,测试会把「跳过」变成「假失败」。故 junction 降级在本仓是语义错误的,明确不采用。
+  3. A0 后 testutil 只有 preview 一个消费方,**不合并进 preview 包**(会变成非测试文件里带 `testing` 依赖,违反生产包不引入 testing 的常规)。保留独立包,A2 若无第二个消费方再评估。
+
   **验收(可判)**:
   1. `go build ./...` 与 `go vet ./...` 绿(A0 期间允许红,A0 结束必须绿;骨架必须自洽可编译)。
   2. 删除后 go 文件数与行数、前端文件数与行数的**实测数字**写进证据包。
@@ -383,6 +527,26 @@ MIT 义务的分量取决于**最终树里还剩多少上游逐字代码**,与�
   5. **上游逐字代码清零(可判)**:基准 revision = 上游本地副本 HEAD `1c48c25293147337c9d8ff9ef1fd6b923140a810`,与导入 commit 的文件清单交集 3042 文件。以此基准比对最终树,报告「与上游逐字相同的文件数」「忽略模块改名后仍实质等同的文件数」,**目标均为 0**。任何非 0 的项须逐条列出 文件:行号 + 保留理由。该验收只针对工作树当前内容,不含 git 历史。
   6. **许可声明按 D33 处置**:`licenses/LoopForge-LICENSE` **保留**;根 `LICENSE` 保留不动;README License 段改写为准确表述(说明本项目由 LoopForge 派生并已重写,MIT 声明见 `licenses/LoopForge-LICENSE`);`THIRD_PARTY_NOTICES.md` 删掉指向树内不存在的 `local/.codebuddy|.claude|.codex|.cursor/skills/...` 的 Superpowers 条目,其余**实际存在**的第三方条目保留;A0 删除 `web/monaco`、`web/vscode-web`、`web/vendor` 时其随件许可声明一并清理,但最终树保留的 vendored 第三方件其 LICENSE 必须随件保留。
   7. 证据包如实标注「上游代码仍存在于公开历史,尚未清除」(历史重写见 Task A4,排在 A3 之后)。
+  8. **保留闭包自洽(可判)**:对每个保留包,列出它的**直接内部依赖**,并逐个标注该依赖**是否也在保留清单内**;任何指向清单外的依赖 = 验收失败(除非该依赖在同一次 A0 中被重写或删除)。基线(A0 前实测,留作对照):
+     | 保留包 | 直接内部依赖 | 是否在保留清单内 |
+     |---|---|---|
+     | internal/apperr | 无 | — |
+     | internal/config | 无 | — |
+     | internal/credcrypt | 无 | — |
+     | internal/cronexpr | 无 | — |
+     | internal/fslock | 无 | — |
+     | internal/authsession | internal/domain | ✅ |
+     | internal/preview | internal/domain(非测试)、internal/repo(仅测试)、internal/testutil(仅测试)、web/previewui | ✅/✅/✅;❌ web/previewui **本卡改为删除**,故 picker.go、repository_build.go 一并删除即闭合 |
+     | internal/mcpclient | 无 | — |
+     | internal/mcpserver | internal/application、docs/api | ✅/✅ |
+     | internal/application | 无(只留骨架类型) | — |
+     | internal/testutil | 无 | — |
+     | internal/repo | internal/domain、internal/credcrypt、internal/apperr、**internal/gitwork** | ✅/✅/✅;❌ internal/gitwork **本卡删除** —— 实测 gitwork 只被 repo 内 analytics.go、git_https_hosts.go、git_ssh_credentials.go、ssh_host_trust.go 四个文件 import,这四个文件随依赖一并删除即闭合 |
+     | internal/domain | internal/config | ✅(config 保留);引用 config.GongfengHost 的 domain/project.go 随项目删除即闭合 |
+     | internal/httpapi(骨架) | internal/repo、internal/application、docs/api、internal/authsession | ✅ |
+     | cmd/looplite | internal/httpapi、internal/config、internal/repo、internal/authsession | ✅ |
+     | cmd/looplite-mcp | internal/mcpserver | ✅ |
+     | docs/api | 无 | — |
   规模:XL
 
 ### Phase A1:骨架自洽
@@ -444,7 +608,7 @@ MIT 义务的分量取决于**最终树里还剩多少上游逐字代码**,与�
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
-| 大删时误删骨架必需件(preview/config/credcrypt/mcpclient) | 高 | 保留清单在 A0 明确列出;A0 结束 build/vet 绿是硬门槛;preview 与 domain 的耦合若超出预期,先列理由与最小保留形态报核,不自行决定 |
+| 大删时误删骨架必需件(preview/config/credcrypt/mcpclient) | 高 | 保留清单在 A0 **按符号**明确列出;preview 路线已裁决为甲(见「preview 路线裁决」节);A0 结束 build/vet 绿是硬门槛;保留闭包不闭合按验收第 8 条判失败,不自行放宽 |
 | 大删后重建工作量超出预期 | 高 | A2 三域合并为一次连续实现,减少中间态;A0 期间不追逐包绿,只在末尾保证绿 |
 | 删过头:agent 侧需要的「配置/技能/MCP 定义」也被删 | 高 | 规格五接口契约已先落盘;A0 的保留清单含资源仓库三类资源与版本模型 |
 | 自优化把流程改坏(模型建议降级把关) | 高 | 风险判定用规则引擎非模型自评(D28);白名单外一律高风险;配套样本门槛/观察期回滚/频率上限/留痕(D29) |
