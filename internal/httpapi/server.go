@@ -31,6 +31,7 @@ type Server struct {
 	workOrders *workOrdersHandlers
 	resources  *resourcesHandlers
 	tokens     *tokenHandlers
+	flow       *flowHandlers
 	started    time.Time
 }
 
@@ -41,6 +42,7 @@ func New(store *repo.Store, previews *preview.Service) *gin.Engine {
 	s.workOrders = newWorkOrdersHandlers(store)
 	s.resources = newResourcesHandlers(store)
 	s.tokens = newTokenHandlers(store)
+	s.flow = newFlowHandlers(store)
 	return s.router()
 }
 
@@ -80,6 +82,10 @@ func (s *Server) router() *gin.Engine {
 	tokens.POST("", s.tokens.mint)
 	tokens.GET("", s.tokens.list)
 	tokens.DELETE("/:id", s.tokens.revoke)
+
+	// The template catalog is read-only; versioned writes go through the
+	// proposal review of A3.
+	api.GET("/flow-templates", s.requireCaller, s.flow.list)
 
 	// The shell is a single-page app: an unknown path falls back to its
 	// index. The API answers with JSON instead of the shell.

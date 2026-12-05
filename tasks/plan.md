@@ -316,6 +316,7 @@ POST   /api/work-orders/:id/review      人工关口:approve|reject + 逐条判�
 POST   /api/work-orders/:id/watchers    关注/取关
 GET    /api/resources                   资源仓库目录
 POST   /api/resources                   发布新版本
+GET    /api/flow-templates              模板目录(只读,current 版本号 + 节点概要)(规格五修正案,A3)
 GET    /api/workflow-template-proposals          列模板变更建议(A3)
 GET    /api/workflow-template-proposals/:id      读一条建议(含依据指标快照、判定规则命中项)
 PUT    /api/workflow-template-proposals/:id      人工裁决:采纳|否决 + 裁决意见(A3,仅高风险建议需走)

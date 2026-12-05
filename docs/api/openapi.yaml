@@ -529,6 +529,48 @@ paths:
                 required: [resources, total]
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/flow-templates:
+    get:
+      operationId: list_flow_templates
+      summary: List the flow template catalog.
+      description: |
+        The current version of every published flow template with a node
+        digest: ids, names, types and the counts of gates, acceptance
+        conditions and required resources per node. Read-only; versioned
+        writes go through the proposal review (A3).
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  flowTemplates:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        version: { type: integer }
+                        description: { type: string }
+                        metricCategory: { type: string }
+                        sopLane: { type: string }
+                        nodes:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string }
+                              name: { type: string }
+                              type: { type: string }
+                              gates: { type: integer }
+                              acceptance: { type: integer }
+                              resources: { type: integer }
+                              hasManualGate: { type: boolean }
+              required: [flowTemplates]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
   /api/auth/tokens:
     post:
       operationId: mint_token

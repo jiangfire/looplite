@@ -221,7 +221,11 @@
 
   async function viewPool() {
     document.title = '需求池 · LoopLite';
-    const { orders } = await api('GET', '/api/work-orders?status=open');
+    const [{ orders }, templateAnswer] = await Promise.all([
+      api('GET', '/api/work-orders?status=open'),
+      api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+    ]);
+    const templates = templateAnswer.flowTemplates || [];
     view.innerHTML = `<div class="view">
       ${pageHead('需求池', '待认领的工单。新建一条，或等定时规则到点生成。',
         `<button class="btn primary" id="poolNew">${icon('plus', 15)} 新建工单</button>`)}
@@ -234,8 +238,10 @@
               <div class="field"><label for="fTitle">标题</label><input class="input" id="fTitle" required maxlength="255"></div>
             </div>
             <div class="field"><label for="fRequirement">需求描述</label><textarea class="input" id="fRequirement"></textarea></div>
-            <div class="field"><label for="fTemplate">流程模板 ID（可选）</label><input class="input mono" id="fTemplate" maxlength="64" placeholder="如 generic-product-delivery">
-              <div class="hint">填了模板，工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
+            <div class="field"><label for="fTemplate">流程模板（可选）</label><select class="input" id="fTemplate">
+              <option value="">不套模板，手填验收条件</option>
+            </select>
+              <div class="hint">选定模板后，工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
             <div class="field" id="fAcceptanceField"><label>验收条件（无模板时生效）</label>
               <div id="fAcceptanceRows"></div>
               <button class="btn sm" type="button" id="fAcceptanceAdd">${icon('plus', 13)} 加一条</button>
@@ -254,6 +260,15 @@
       </div>
     </div>`;
     bindOrderRows(view);
+
+    const templateSelect = document.getElementById('fTemplate');
+    for (const tpl of templates) {
+      const option = document.createElement('option');
+      option.value = tpl.id;
+      const manual = (tpl.nodes || []).some(node => node.hasManualGate);
+      option.textContent = `${tpl.name || tpl.id} · v${tpl.version}${manual ? ' · 有人工关口' : ''}`;
+      templateSelect.appendChild(option);
+    }
 
     const panel = document.getElementById('poolFormPanel');
     document.getElementById('poolNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });

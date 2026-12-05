@@ -26,6 +26,7 @@ var serviceEndpoints = []string{
 	"GET /api/resources",
 	"POST /api/resources",
 	"GET /api/resources/{type}/{id}",
+	"GET /api/flow-templates",
 	"POST /api/auth/tokens",
 	"GET /api/auth/tokens",
 	"DELETE /api/auth/tokens/{id}",

@@ -29,3 +29,12 @@ For MySQL:
 ```bash
 mysql -u looplite -p looplite < migrations/001_example.sql
 ```
+
+## Freeze rule
+
+A baseline script that has run against any real deployment counts as
+published. From then on it is frozen: a later schema change is a new script,
+never an edit of the executed one. Editing a baseline is only allowed while
+no real environment has applied it (looplite pre-release, 2026-12: 001 was
+edited in place for the schedule-rule columns of D19 under this rule, with
+the supervisor's approval).
