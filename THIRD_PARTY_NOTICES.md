@@ -4,7 +4,7 @@ This file records the third-party components that this repository actually conta
 
 ## Go modules
 
-`go.mod` and `go.sum` list the Go modules the platform builds on: the HTTP framework and its helpers, the ORM together with its database drivers, the SQLite and MySQL drivers, the WebSocket library, the YAML and TOML parsers, the platform keyring, and the cryptography, image, compression, networking and text packages of the Go project. The modules those pull in are listed in the same files as indirect requirements.
+`go.mod` and `go.sum` list the Go modules the platform builds on: the HTTP framework and its helpers, the ORM together with its database drivers, the SQLite driver, the YAML parser, the compression library, and the system calls of the Go project. The modules those pull in are listed in the same files as indirect requirements.
 
 Every one of these modules keeps its own license. The license texts travel with the module sources: `go mod download` fetches the module directories, and each directory holds the license file its author shipped. A redistributed binary must carry those texts along with it.
 
@@ -14,4 +14,4 @@ The shell in `web/` is written for this project. It holds the landing page, the 
 
 ## Derivative work
 
-LoopLite is derived from Tencent LoopForge, which is licensed under the MIT License. That license, together with LoopForge's copyright notice and the third-party attributions LoopForge itself carried, is kept in `licenses/LoopForge-LICENSE`, which is where the derivation and the files taken from it are tracked. The root `LICENSE` covers LoopLite's own code.
+LoopLite was derived from Tencent LoopForge, which is licensed under the MIT License. Since the fork, the upstream code has been rewritten: no upstream source file is part of the current tree, and LoopForge's own license text is not shipped with LoopLite. The derivation is recorded in `CHANGELOG.md`. The upstream import is still present in this repository's git history, and removing it is tracked as task A4 in `tasks/plan.md`. The root `LICENSE` covers LoopLite's own code.

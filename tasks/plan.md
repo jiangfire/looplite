@@ -73,7 +73,7 @@ D2/D3/D5/D6/D7/D8/D9/D12/D13/D14/D15/D16/D17/D18/D19-D29 的**内容**继续有�
 | **D30** | **整体推倒重建:先大删到骨架,再在骨架上按规格重建三域** | 用户裁决①。逐包裁剪在 32.8 万行 go + 34 万行前端规模下不可行 | **新增** |
 | **D31** | **厂商专用代码零保留:沙盒、CodeBuddy、Claude、cursor、antigravity、deepseek、kimi、zcode 专有件全部清除。平台不内置厂商默认配置、不做厂商凭据自动登录、不做厂商模型探测** | 用户裁决② | **新增** |
 | **D32** | **平台只存配置不认厂商:CLI 配置为用户自备的 opaque 内容,平台仅存放/版本化/分发** | D31 派生 | **新增** |
-| **D33** | **上游 MIT 声明保留(不作废)**:上游为 PUBLIC 且 MIT 许可,MIT 义务是「分发时随附版权声明」而非「禁止分发」。骨架 52 文件虽为重写而非逐字复制,仍属上游衍生作品;自有 commit 里另有 651 个修改过的上游文件。MIT 要求衍生作品随附原版权声明 | 合规要求 | **改写** |
+| **D33** | **上游 MIT 声明全删**:`licenses/LoopForge-LICENSE` 删除,`licenses/` 目录随之消失;根 `LICENSE`(Apache-2.0,来自本项目 Initial commit)保留不动。README License 段与 `THIRD_PARTY_NOTICES.md` 的派生段改写为准确表述(说明由 LoopForge 派生且已重写、当前树无上游代码、声明不再随附) | Owner 裁决「MIT 声明可全删」。**口径更正记录**:执行方一度按「保留」处置,理由是「派生物仍需随附原声明」;该合规推断与 Owner 已给裁决冲突,经监督确认「Owner 裁决优先」后改回「全删」,A0 证据包已落档 | **改写** |
 
 ## 四域归属(监督核验口径)
 
@@ -327,6 +327,10 @@ PUT    /api/workflow-template-proposals/:id      人工裁决:采纳|否决 + �
 
 ## 许可声明处理(D33 条件式)
 
+> **A0 已执行(2026-12-05)**:条件成立 —— A0 完成后工作树内已无上游逐字代码(验收 5 实测
+> 逐字相同 0、实质等同 0)。处置按下面的条件式执行,最终口径见下方「许可声明处置(D33)」
+> 一节(Owner 裁决:MIT 声明全删)。
+
 MIT 义务的分量取决于**最终树里还剩多少上游逐字代码**,与重构幅度无关。A0 保留清单里的骨架文件已与上游逐字节比对,均存在实质改动(模块改名之外还有逻辑差异),属重写代码而非上游副本,故**逐文件来源标注要求作废**。
 
 **条件式处理**:
@@ -349,14 +353,16 @@ MIT 义务的分量取决于**最终树里还剩多少上游逐字代码**,与�
 
 ## 许可声明处置(D33)
 
-上游 Tencent/LoopForge 为 PUBLIC 仓库、MIT 许可。上游代码本就公开可获取,MIT 的义务是「**分发时随附版权声明**」,不是「禁止分发」。重写历史能让上游代码离开 looplite 的分发物,但上游仓库本身公开,MIT 声明对上游代码的效力不因 looplite 删声明而改变。因此**声明保留,不删**。
+**Owner 裁决:上游 MIT 声明全删。**上游 Tencent/LoopForge 为 PUBLIC 仓库、MIT 许可。Owner 在 item 4 的裁决原文是「MIT 声明可全删」,该裁决优先于执行方与监督的合规推断。事实依据:A0 完成后工作树内已无任何上游逐字代码(验收 5 实测:上游 4077 个 blob 与全树 122 个文件逐内容比对,逐字相同 0、实质等同 0、二进制相同 0),上游代码清除后 MIT 声明在派生物上无附着对象;A4 另把上游代码从 git 历史彻底剔除,届时的分发物不含任何上游代码。
+
+**口径更正记录(须留档)**:监督在历史重写那条指令里写过「MIT 声明可全删是错的」,理由是「派生物仍需随附原声明」,并据此把 D33 改成「保留」。执行方按该口径保留了 `licenses/LoopForge-LICENSE`。该推断与 Owner 已给裁决冲突,经监督本人确认「Owner 裁决优先」后改回「全删」,A0 证据包第 6 节已作为偏差落档。
 
 具体处置:
-1. `licenses/LoopForge-LICENSE`(52 行):**保留**。根 `LICENSE`(Apache-2.0,来自本项目 Initial commit,与上游无关):**保留不动**,是本项目自有许可。
-2. **README 的 License 段**(现第 61 行「It is derived from the LoopForge project, whose portions remain under the MIT license」):改写为准确表述 —— 说明本项目由 LoopForge 派生并已重写,相关 MIT 声明见 `licenses/LoopForge-LICENSE`。措辞须准确,不夸大也不遗漏。
-3. `THIRD_PARTY_NOTICES.md`:删掉指向 `local/.codebuddy/skills/brainstorming/`、`local/.claude/skills/brainstorming/`、`local/.codex/skills/superpowers/brainstorming/`、`local/.cursor/skills/writing-plans/` 的 Superpowers 条目 —— 这些路径在本次导入时即被排除,树内不存在(已逐条验证为缺失),条目本身已失效。文件内若还有**实际存在**的第三方条目则保留。
+1. `licenses/LoopForge-LICENSE`:**删除**(`licenses/` 目录随之消失)。根 `LICENSE`(Apache-2.0,来自本项目 Initial commit,与上游无关):**保留不动**,是本项目自有许可。
+2. **README 与 README.zh-CN 的 License 段**:改写为准确表述 —— 说明 LoopLite 自有代码按 Apache-2.0、由 LoopForge 派生且已重写、当前树无上游代码、上游 MIT 声明不再随附;并指向 `THIRD_PARTY_NOTICES.md` 与 `CHANGELOG.md` 记录派生关系。措辞须准确,不夸大也不遗漏。**上游代码仍在公开历史(至 A4 完成前)这一事实记在 `THIRD_PARTY_NOTICES.md` 的派生段**,不在 README 里展开。
+3. `THIRD_PARTY_NOTICES.md`:派生段同步改写 —— 删掉「MIT 声明保留在 `licenses/LoopForge-LICENSE`」的表述,改为说明派生关系、已重写、当前树无上游代码、声明不再随附;并如实标注上游导入仍在 git 历史、剔除由 A4 负责。另:删掉指向 `local/.codebuddy/skills/brainstorming/`、`local/.claude/skills/brainstorming/`、`local/.codex/skills/superpowers/brainstorming/`、`local/.cursor/skills/writing-plans/` 的 Superpowers 条目 —— 这些路径在本次导入时即被排除,树内不存在(已逐条验证为缺失),条目本身已失效。文件内若还有**实际存在**的第三方条目则保留。
 4. **前端第三方件声明**:A0 删除 `web/monaco`、`web/vscode-web`、`web/vendor` 后,`web/monaco/LICENSE`、`web/vscode-web/LICENSE.txt`、`web/vendor/echarts/LICENSE` 随这些库一并清理。但最终树若保留任何 vendored 第三方件(第三方库、字体、前端框架等),该件的 LICENSE 与 ThirdPartyNotices **必须随件保留** —— 这条与上游 MIT 无关,是各第三方自身的条款。
-5. **上游逐字代码清零**与**历史剔除**是两条独立验收:前者针对工作树内容,后者针对历史。
+5. **上游逐字代码清零**与**历史剔除**是两条独立验收:前者针对工作树内容,后者针对历史。两者都用**内容比对**(路径无关)复核,脚本 `tasks/evidence/content_check.py` 与 `tasks/evidence/content_match.py --mode history`。
 
 ## 上游基准 revision
 
@@ -531,7 +537,8 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
   4. 无空壳包、无残留 import、无孤儿依赖(`go mod tidy` 两次后 `git diff --exit-code go.mod go.sum` 为空)。
   5. **上游逐字代码清零(可判)**:基准 revision = 上游本地副本 HEAD `1c48c25293147337c9d8ff9ef1fd6b923140a810`,与导入 commit 的文件清单交集 3042 文件。以此基准比对最终树,报告「与上游逐字相同的文件数」「忽略模块改名后仍实质等同的文件数」,**目标均为 0**。任何非 0 的项须逐条列出 文件:行号 + 保留理由。该验收只针对工作树当前内容,不含 git 历史。
      > **判读说明**:判读对象为 **A0 完成后的最终树**。第 5 条与 A.6.1/A.6.2 的保留清单不冲突 —— 保留清单里的文件按 A.6 逐字段重写后才纳入比对(实测:domain 保留清单的 5 个文件与上游 1c48c252 逐字节差异 0 行,而 A0 会重写它们:workflow.go 删 16 字段与整段 UnmarshalJSON、preview.go 删 PreviewBuild* 六字段、user.go 删厂商凭据、catalog.go 删 RunProjectID)。**比对方法必须先规范化行尾符**(上游 D:\codes\LoopForge 为 CRLF、looplite 为 LF,不规范化会把整个文件判为全替换 —— service.go 曾显示 1,781c1,781 的假阳性),**再还原** `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 两类改名,然后逐字节比对。**比对脚本须随证据包提交**,以便复现。
-  6. **许可声明按 D33 处置**:`licenses/LoopForge-LICENSE` **保留**;根 `LICENSE` 保留不动;README License 段改写为准确表述(说明本项目由 LoopForge 派生并已重写,MIT 声明见 `licenses/LoopForge-LICENSE`);`THIRD_PARTY_NOTICES.md` 删掉指向树内不存在的 `local/.codebuddy|.claude|.codex|.cursor/skills/...` 的 Superpowers 条目,其余**实际存在**的第三方条目保留;A0 删除 `web/monaco`、`web/vscode-web`、`web/vendor` 时其随件许可声明一并清理,但最终树保留的 vendored 第三方件其 LICENSE 必须随件保留。
+     > **路径无关复核(必须同时做)**:按路径比对有个洞 —— 上游文件在 looplite 换了路径就会落进「not_in_upstream」而漏检。因此验收 5 另做一遍**内容比对**:取上游基准 revision 的全部 4077 个 blob,逐个在 looplite 全树里找字节相同项。脚本 `tasks/evidence/content_check.py`(逐字相同 / 注释空白等同 / 二进制相同 三类分列)与 `tasks/evidence/content_match.py --mode history`(同一套比对作用在历史对象集上,供 A4 验收第 1 条用)。A0 末实测:上游 4077 个 blob 与全树 122 个文件逐内容比对,**逐字相同 0、实质等同 0、二进制相同 0**。
+  6. **许可声明按 D33 处置(Owner 裁决:全删)**:`licenses/LoopForge-LICENSE` **删除**,`licenses/` 目录随之消失;根 `LICENSE` 保留不动;README 与 README.zh-CN 的 License 段改写为准确表述(说明自有代码按 Apache-2.0、由 LoopForge 派生且已重写、当前树无上游代码、MIT 声明不再随附,并指向 THIRD_PARTY_NOTICES.md 与 CHANGELOG.md);`THIRD_PARTY_NOTICES.md` 派生段同步改写(删掉「MIT 声明保留在 licenses/LoopForge-LICENSE」,改为说明派生关系 + 已重写 + 无上游代码留存,并如实标注上游导入仍在 git 历史、剔除由 A4 负责),同时删掉指向树内不存在的 `local/.codebuddy|.claude|.codex|.cursor/skills/...` 的 Superpowers 条目,其余**实际存在**的第三方条目保留;A0 删除 `web/monaco`、`web/vscode-web`、`web/vendor` 时其随件许可声明一并清理,但最终树保留的 vendored 第三方件其 LICENSE 必须随件保留。
   7. 证据包如实标注「上游代码仍存在于公开历史,尚未清除」(历史重写见 Task A4,排在 A3 之后)。
   8. **保留闭包自洽(可判)**:对每个保留包,列出它的**直接内部依赖**,并逐个标注该依赖**是否也在保留清单内**;任何指向清单外的依赖 = 验收失败(除非该依赖在同一次 A0 中被重写或删除)。基线(A0 前实测,留作对照):
      | 保留包 | 直接内部依赖 | 是否在保留清单内 |
@@ -606,6 +613,7 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 **验收(可判)**:
 1. `git log --all --oneline` 的历史中不再有 `07bab9c` 的上游文件内容;用 `git rev-list --all --objects` 或逐对象检查确认上游导入文件不在任何历史 commit 中。
    > **判读说明**:历史剔除的核对若用逐字节比对,同样须**先规范化行尾符**(上游 CRLF、looplite LF)并还原 `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 两类改名,否则会误判上游文件仍在历史中。比对脚本与 A0 验收第 5 条同一份,随证据包提交。
+   > **路径无关复核(A4 同样必须做)**:A4 的判读对象是**历史对象集**,路径无关比对更可靠 —— 上游文件在 looplite 换过路径,按路径查会漏。取上游基准 revision 的全部 4077 个 blob,逐个在 `git rev-list --objects --all` 的对象集里找字节相同项。脚本 `tasks/evidence/content_match.py --mode history`(与 A0 验收第 5 条的 `content_check.py` 同一套比对逻辑,作用对象从工作树换成历史对象集)。判定:逐字相同 0、规范化后相同 0。
 2. 10 个自有 commit 仍在历史中,commit message 与改动统计与剔除前一致(基线:10 个 commit,净 +5888 / −34181)。
 3. `git ls-remote --heads origin` 显示强推已生效,远程 tip 与本地一致。
 4. 当前工作树内容与剔除前完全一致(`git status` 干净、`git diff` 为空、文件数与行数与 A3 结束时实测相同)。

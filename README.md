@@ -53,4 +53,4 @@ The tree is at the skeleton stage: the platform model, the repository, the previ
 
 ## License
 
-LoopLite is licensed under [Apache-2.0](LICENSE). It is derived from the LoopForge project, whose portions remain under the MIT license — see [licenses/LoopForge-LICENSE](licenses/LoopForge-LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+LoopLite's own code is licensed under [Apache-2.0](LICENSE). LoopLite was derived from the [LoopForge](https://github.com/Tencent/LoopForge) project and has been rewritten since; no upstream source file is part of the current tree, so LoopForge's MIT license text is not shipped with it. The derivation is recorded in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and in [CHANGELOG.md](CHANGELOG.md).

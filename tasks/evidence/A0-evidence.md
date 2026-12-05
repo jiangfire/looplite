@@ -2,9 +2,13 @@
 
 > **判读对象**:A0 完成后的最终树(工作树内容),不含 git 历史。
 > **上游基准 revision**:`1c48c25293147337c9d8ff9ef1fd6b923140a810`(上游本地副本 HEAD)。
-> **比对方法**:先规范化行尾符(上游 CRLF、looplite LF),再还原 `looplite`→`agentflow`、
-> `LOOPLITE_`→`AGENTFLOW_` 两类改名,然后逐字节比对。比对脚本随证据包提交:
-> `tasks/evidence/upstream_diff.py`(与 A4 验收第 1 条同一份)。
+> **比对方法**:两套,都随证据包提交。
+> ① **按路径**:`tasks/evidence/upstream_diff.py` —— 先规范化行尾符(上游 CRLF、looplite LF),
+> 再还原 `looplite`→`agentflow`、`LOOPLITE_`→`AGENTFLOW_` 两类改名,然后逐字节比对。
+> ② **按内容(路径无关)**:`tasks/evidence/content_check.py` —— 取上游基准 revision 的全部
+> 4077 个 blob,逐个在 looplite 全树里找字节相同项;上游文件若在 looplite 换了路径,按路径
+> 比对会落进「not_in_upstream」而漏检,按内容比对能补上这个洞。
+> ③ 历史对象集用同一套逻辑:`tasks/evidence/content_match.py --mode history`(供 A4 验收第 1 条)。
 
 ---
 
@@ -12,36 +16,36 @@
 
 | 项 | 值 |
 |---|---|
-| A0 代码提交 | `eaa19cf0dbb2926c6e096fb320aa3be2e3abdd43` |
-| 提交信息 | `refactor(A0): 大删到骨架——删上游执行面与前端,保留面逐文件重写,上游逐字代码清零` |
-| 提交前 tip | `d8927500f60dcdedf368ee64f8e992c914aea0c0` —— tasks: 裁决 preview 路线为甲,按符号重列 domain/repo 保留清单,补 A0 验收第 8 条 |
-| origin tip | `ec3a0c7394310d961bf05477a4a33068604a595b` —— tasks: rewrite plan for reversed positioning (task board + resource hub, no CLI invocation) |
-| 推送 | **未推送**。A4 拥有历史重写与强推;A0 只在本地提交。本地比 origin 领先 4 个 commit(`git log --oneline origin/main..HEAD`) |
+| A0 代码提交 | `eaa19cf` — `refactor(A0): 大删到骨架——删上游执行面与前端,保留面逐文件重写,上游逐字代码清零` |
+| 证据包提交 | `ca6d022` — `docs(A0): 补 A0 证据包与清单,记 A6 保留面落地偏差` |
+| 许可声明更正提交 | `__LICENSE_COMMIT__` — `fix(A0): 按 Owner 裁决删除上游 MIT 声明,补路径无关的内容比对复核` |
+| 提交前 tip | `d8927500f60dcdedf368ee64f8e992c914aea0c0` |
+| origin tip(推送前) | `ec3a0c7394310d961bf05477a4a33068604a595b` |
+| 推送 | **已推送**(普通 push,非强推)。A4 拥有历史重写与强推;本次只把已落地的 commit 备份到远端 |
+| origin tip(推送后) | `__ORIGIN_TIP__` |
 | A0 diff 规模 | 2990 files changed, 7398 insertions(+), 737318 deletions(-) |
 
-**证据包提交**紧随 A0 代码提交之后(`git log --oneline -2` 可查),只含本证据包、
-`tasks/todo.md` 的清单行、`tasks/plan.md` 的 A.6.1 落地偏差记录与两个新增复现脚本,
-不改动 A0 树的任何代码或配置。
-
-> **上游代码仍存在于公开历史,尚未清除。**本提交之前的 `07bab9c` 导入 commit 仍把上游
-> 3066 文件 / 775073 行推入公开历史,可用 `git show 07bab9c:<path>` 取回。历史剔除由
-> Task A4 负责(A4 验收第 1 条用与本包同一份比对脚本,判读规则见 `tasks/plan.md`
-> A4 验收第 1 条的判读说明)。
+> **上游代码仍存在于公开历史,尚未清除。**`07bab9c` 导入 commit 仍把上游 3066 文件 /
+> 775073 行推入公开历史,可用 `git show 07bab9c:<path>` 取回。历史剔除由 Task A4 负责
+> (A4 验收第 1 条用 `content_match.py --mode history`,判读规则见 `tasks/plan.md`)。
+> GitHub 侧旧对象与旧引用不会因强推立即物理清除(需等 GC 或联系支持),本包不宣称
+> 「已彻底清除」。
 
 ---
 
 ## 2. 树净计数(实测)
 
-测量脚本:`tasks/evidence/tree_count.py`,同一份脚本、同一口径测前后。
+测量脚本:`tasks/evidence/tree_count.py`,同一份脚本、同一口径测前后。文件清单口径为
+`git ls-files`(含未跟踪且未忽略的文件),故 `.codegraph/.gitignore` 在内。
 
-| 口径 | 之前(`d892750`) | 之后(`eaa19cf`) | 变化 |
+| 口径 | 之前(`d892750`) | 之后(`A0 最终树`) | 变化 |
 |---|---|---|---|
-| GO 文件数 | 1529 | 82 | −1447(−94.6%) |
-| GO 行数 | 328097 | 13566 | −314531(−95.9%) |
-| 前端文件数 | 680 | 7 | −673(−99.0%) |
-| 前端行数 | 349994 | 663 | −349331(−99.8%) |
-| 其它文件数 | 776 | 33 | −743(−95.8%) |
-| 树内文件总数 | 2985 | 122 | −2863(−95.9%) |
+| GO 文件数 | 1529 | 82 | -1447(-94.6%) |
+| GO 行数 | 328097 | 13566 | -314531(-95.9%) |
+| 前端文件数 | 680 | 7 | -673(-99.0%) |
+| 前端行数 | 349994 | 663 | -349331(-99.8%) |
+| 其它文件数 | 776 | 35 | -741(-95.5%) |
+| 树内文件总数 | 2985 | 124 | -2861(-95.8%) |
 
 口径定义:按文件后缀计。GO = `.go`;前端 = `.js/.jsx/.mjs/.cjs/.ts/.tsx/.css/.scss/.less/.html/.htm/.vue/.svelte/.astro`;
 其余归「其它」。行数 = 字节流中 `\n` 的个数,末行无换行时补 1。
@@ -50,7 +54,7 @@
 
 ```bash
 python tasks/evidence/tree_count.py --ref d892750
-python tasks/evidence/tree_count.py --ref eaa19cf
+python tasks/evidence/tree_count.py --ref <A0 最终提交>
 ```
 
 ---
@@ -106,7 +110,7 @@ exit=0   (空列表 = 全部已格式化)
 **grep 1(厂商名)**
 命令:`grep -rniE "codebuddy|zcode|antigravity|cursor_models|runner_login_claude|claude_install|provider_claude|claude_endpoint" --include="*.go" --include="*.js" --include="*.sql" --include="*.md" .`
 
-命中 24 处,全部落在**决策记录与本证据包**里,平台代码零命中:
+命中全部落在**决策记录与本证据包**里,平台代码零命中:
 
 | 文件 | 命中数 | 理由 |
 |---|---|---|
@@ -148,11 +152,11 @@ exit=0   (空列表 = 全部已格式化)
   | `internal/authsession` | 1(`cmd/looplite`) | |
   | `internal/config` | 1(`cmd/looplite`) | |
   | `internal/credcrypt` | 5 | |
-  | `internal/cronexpr` | **0** | 见第 9 节「已知缺口」 |
+  | `internal/cronexpr` | **0** | 见第 9 节(监督已裁决:保留) |
   | `internal/domain` | 12 | |
-  | `internal/fslock` | **0** | 见第 9 节 |
+  | `internal/fslock` | **0** | 见第 9 节(监督已裁决:保留) |
   | `internal/httpapi` | 1(`cmd/looplite`) | |
-  | `internal/mcpclient` | **0** | 见第 9 节 |
+  | `internal/mcpclient` | **0** | 见第 9 节(监督已裁决:保留,A2 须做薄复核) |
   | `internal/mcpserver` | 1(`cmd/looplite-mcp`) | |
   | `internal/preview` | 2(`cmd/looplite`、`internal/httpapi`) | |
   | `internal/repo` | 2(`cmd/looplite`、`internal/httpapi`) | |
@@ -160,7 +164,7 @@ exit=0   (空列表 = 全部已格式化)
   | `web` | 1(`internal/httpapi`) | |
 
   三个 0 importer 的包是**按 A.6 保留清单有意留下的**,不是空壳包(每个包都有测试与
-  完整实现),理由与最小保留形态见第 9 节,请监督复核。
+  完整实现),裁决见第 9 节。
 - **go mod tidy**:`go mod tidy` 连跑两次,两次产出完全一致;`go.mod`/`go.sum` 的改动
   已在 A0 提交里(移除了上游专用的 `creack/pty`、`disintegration/imaging`、
   `gorilla/websocket`、`zalando/go-keyring`、`godbus/dbus/v5`、`danieljoos/wincred`,
@@ -170,44 +174,69 @@ exit=0   (空列表 = 全部已格式化)
 
 ### 验收 5 —— 上游逐字代码清零
 
+**按路径比对**:
+
 ```
 $ python tasks/evidence/upstream_diff.py
 baseline_rev=1c48c25293147337c9d8ff9ef1fd6b923140a810
 checked=97
 verbatim_identical=0
 substantively_equivalent=0
-not_in_upstream=25
+not_in_upstream=26
 ```
 
-**通过。**97 个上游同构文件逐字相同 0 个、忽略模块改名后仍实质等同 0 个。
+**按内容比对(路径无关,交叉复核)**:
 
-说明:`checked=97` 是树里能在上游基准 revision 找到同名路径的文件数;`not_in_upstream=25`
-是 looplite 自有的文件(原生新写或位置改写)。两个计数口径的差一条:`upstream_diff.py`
-按目录走,跳过整个 `.codegraph/`(本地索引目录);`attribution.py` 走 `git ls-files`,把
-`.codegraph/.gitignore` 算进去,所以第 7 节的原生文件数是 26。两者对「上游同构文件」的
-判定完全一致(97)。
+```
+$ python tasks/evidence/content_check.py
+looplite files scanned: 123
+upstream blobs scanned: 4077
 
-唯一与上游逐字相同的内容是 `licenses/LoopForge-LICENSE` —— 它是上游 `LICENSE`(MIT 原文)
-的逐字副本(3517 字节,规范化行尾后与上游 `LICENSE` 完全一致),按 D33 随件保留。它不在本
-计数里,原因是它在 looplite 树里的路径 `licenses/LoopForge-LICENSE` 在上游不存在(按路径
-比对),而且它是许可声明文本而不是代码。
+VERBATIM (byte-identical, any path): 0
+EQUIVALENT (comment/whitespace-only, any path): 0
+BINARY identical: 0
+```
 
-### 验收 6 —— 许可声明
+**通过。**两套方法都是 0。
+
+计数口径说明:`upstream_diff.py` 的 `checked=97` 是树里能在上游基准 revision 找到同名
+路径的文件数;`not_in_upstream=26` 是 looplite 自有的文件。两者与 `attribution.py` 的
+97/27 差一条:内容比对按目录走、跳过整个 `.codegraph/`,`attribution.py` 走 `git ls-files`、
+把 `.codegraph/.gitignore` 算进去。对「上游同构文件」的判定两套完全一致(97)。
+
+**更正记录**:此前本包写「唯一与上游逐字相同的内容是 `licenses/LoopForge-LICENSE`,
+按 D33 随件保留」。该文件已按 Owner 裁决删除(见验收 6),此句作废 —— 现在全树逐字相同
+项为 **0**。删除前的内容比对实测为 `VERBATIM 2`(上游 `LICENSE` 与 `local/LICENSE` 两份
+同源文本都指向 `licenses/LoopForge-LICENSE`),删除后归零;该对照已复现过,脚本原样可用。
+
+### 验收 6 —— 许可声明(Owner 裁决:上游 MIT 声明全删)
 
 **通过。**
 
 | 项 | 处置 |
 |---|---|
-| `licenses/LoopForge-LICENSE` | **保留**,内容是上游 MIT 原文的逐字副本(3517 字节,规范化行尾后与上游 `LICENSE` 完全一致) |
-| 根 `LICENSE` | **保留不动**(Apache-2.0,来自 Initial commit) |
-| README License 段 | **改写**:「LoopLite is licensed under Apache-2.0. It is derived from the LoopForge project, whose portions remain under the MIT license — see licenses/LoopForge-LICENSE and THIRD_PARTY_NOTICES.md.」 |
-| `THIRD_PARTY_NOTICES.md` | **重写**:删掉指向树内不存在的 `local/.codebuddy|.claude|.codex|.cursor/skills/...` 的 Superpowers 条目;删掉 `web/monaco`、`web/vscode-web`、`web/vendor` 的条目(随件一并删除);只保留树内实际存在的第三方依赖声明与自研 web 壳说明;末段写明派生自 Tencent LoopForge(MIT)、派生关系记于 `licenses/LoopForge-LICENSE`、根 `LICENSE` 覆盖 looplite 自有代码 |
+| `licenses/LoopForge-LICENSE` | **删除**;`licenses/` 目录随之消失(不留空目录) |
+| 根 `LICENSE` | **保留不动**(Apache-2.0,来自 Initial commit `15a75c2`,与上游无关) |
+| README License 段 | **改写**:LoopLite 自有代码按 Apache-2.0;由 LoopForge 派生且已重写;当前树无上游源码,上游 MIT 声明不再随附;派生关系指向 `THIRD_PARTY_NOTICES.md` 与 `CHANGELOG.md` |
+| README.zh-CN.md 许可证段 | **同步改写**(同上,中文表述) |
+| `CHANGELOG.md` | 首条记录改写:指向 LoopForge 上游仓库(MIT),并说明已重写、当前树不含上游源码 |
+| `THIRD_PARTY_NOTICES.md` 派生段 | **同步改写**:删掉「MIT 声明保留在 `licenses/LoopForge-LICENSE`」的表述;改为说明派生关系、已重写、当前树无上游代码、声明不再随附;并如实标注上游导入仍在 git 历史、剔除由 A4 负责 |
+| `THIRD_PARTY_NOTICES.md` Go modules 段 | **同步更正**:原文列的 WebSocket 库、TOML 解析器、平台 keyring、图像/加密/网络/文本包,在 `go mod tidy` 之后已不是直接依赖,改为按现 `go.mod` 的实际直接依赖表述 |
+| 已失效的 Superpowers 条目 | 删除(`local/.codebuddy|.claude|.codex|.cursor/skills/...` 路径在导入时即被排除,树内不存在) |
 | 保留的 vendored 件 | A0 末树内没有 vendored 第三方件(`web/vendor`、`web/monaco`、`web/vscode-web` 已随前端工程删除),故无随件许可需保留 |
 | `.gitleaks.toml` | 重写:`useDefault = true` + 空的路径白名单(原白名单引用的 `web/monaco/`、`web/vscode-web/`、`upstream(-overrides)?.json` 在本树均不存在) |
 
+**口径更正记录(须留档)**:监督在历史重写那条指令里写过「MIT 声明可全删是错的」,理由是
+「派生物仍需随附原声明」,并据此把 D33 改成「保留」;执行方按该口径保留了
+`licenses/LoopForge-LICENSE`。该推断与 Owner 已给的裁决(「MIT 声明可全删」)冲突,
+经监督本人确认「Owner 裁决优先」后改回「全删」。事实依据:A0 完成后工作树内已无任何
+上游逐字代码(验收 5 实测逐字 0、实质等同 0、二进制 0),上游代码清除后 MIT 声明在派生物
+上无附着对象;A4 另把上游代码从 git 历史彻底剔除。`tasks/plan.md` 的 D33 一节已同步改回
+并写明这段矛盾与更正。
+
 ### 验收 7 —— 证据包标注上游历史未清除
 
-**通过。**见第 1 节与第 9 节第 2 条。
+**通过。**见第 1 节与第 10 节第 2 条。
 
 ### 验收 8 —— 保留闭包自洽
 
@@ -252,7 +281,7 @@ web                   -> (无)
 | D9 | preview(产出预览)保留 | 已落地。`internal/preview` 按路线甲瘦身重写,preview 改挂工单(`WorkOrderPreview`) |
 | D12 | gatemcp / gitwork / procwatch 全删 | 已落地。三个包整目录删除 |
 | D13 | schedule 中与执行器耦合的部分删 | 已落地。`internal/schedule` 整包删除 |
-| D14 | 保留 internal/mcpclient | 已落地。`internal/mcpclient` 8 个文件全部重写,导出 API 与上游一致,`go test` 通过;当前无 importer,消费者在 A2(资源仓库校验 MCP 定义) |
+| D14 | 保留 internal/mcpclient | 已落地。`internal/mcpclient` 8 个文件全部重写,导出 API 与上游一致,`go test` 通过;**监督裁决:保留,A2 落地时须做一次「薄」复核**(见第 9 节) |
 | D15 | 流程域独立成 internal/workflow | A2 范围。`internal/domain/workflow.go` 按 A.6.1 裁剪保留 |
 | D16 | 资源仓库存三类:CLI 配置模板 / skills / MCP 服务定义 | 类型已落地(`internal/domain/resource.go`:三类常量 + `ResourceVersion` + `MCPProbeResult`),仓库本身在 A2 |
 | D17 | ~~CodeBuddy 降为普通 CLI 配置项~~ | **被 D31 取代**,连降级保留都不做,全删 |
@@ -271,13 +300,13 @@ web                   -> (无)
 | **D30** | **整体推倒重建:先大删到骨架,再在骨架上按规格重建三域** | **A0 执行本决策**。见第 2 节净计数 |
 | **D31** | **厂商专用代码零保留** | **已落地**,见验收 3 四条 grep |
 | **D32** | **平台只存配置不认厂商:CLI 配置为用户自备的 opaque 内容** | **已落地**。`internal/domain/resource.go` 的 `ResourceVersion.Content` 是 `any` —— 平台不解析内容;`internal/preview` 不再做任何 CLI/厂商探测 |
-| **D33** | **上游 MIT 声明保留(不作废)** | **已落地**,见验收 6 |
+| **D33** | **上游 MIT 声明全删**(Owner 裁决) | **已落地**。`licenses/LoopForge-LICENSE` 删除、`licenses/` 目录消失;根 `LICENSE` 保留不动;README(中英)、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md` 的相关表述已改写。口径矛盾与更正见验收 6 与第 6 节偏差 7 |
 
 ---
 
 ## 6. 偏差声明
 
-相对 `tasks/plan.md` 的 A.6 保留清单,A0 有 6 处偏差。全部列出,不含隐含处置。
+相对 `tasks/plan.md` 的 A.6 保留清单,A0 有 7 处偏差。全部列出,不含隐含处置。
 
 **偏差 1 —— `internal/domain` 多出 `resource.go`(清单外新增文件)。**
 理由:D16 要求资源仓库存三类资源(CLI 配置模板 / skills / MCP 服务定义),D14 要求保留
@@ -302,7 +331,8 @@ web                   -> (无)
 理由:`tasks/plan.md` A0 验收的删除清单写的是「删 internal/application 操作清单(只留骨架
 类型)」,只留骨架类型即操作清单为空。后果:MCP 出口在 A0 末发布 **0 个工具**,
 `tools/list` 返回空数组而不报错,`tools/call` 报未知工具。这是骨架期的已知状态,不是缺陷;
-A2 三域重建时随操作一起回来。
+A2 三域重建时随操作一起回来 —— A2 的第一条验收已写明「MCP 工具清单非空且 `tools/list`
+与实际注册一致」。
 
 **偏差 5 —— 计划未逐项列举、但按 D30 整体清除的上游部署面。**
 `start.sh`、`compose.yaml`、`compose.dev.yaml`、`Dockerfile`、`deploy/`、`e2e/`、
@@ -318,8 +348,18 @@ A2 三域重建时随操作一起回来。
 `LOOPLITE_CONTROL_TOKEN`、`LOOPLITE_WORKER_URL`、`LOOPLITE_PLATFORM_MCP_URL`、
 `LOOPLITE_PLATFORM_MCP_TOKEN`、`LOOPLITE_AGENT_TOOL_GATEWAY_URL`。理由:`internal/config`
 在 A.6 保留清单里整体保留并已按「Endpoints 字段与函数签名不变」的契约重写(与上游做
-过行为对拍),A0 末只有 `api` 角色在跑,`worker` / 控制面 / 平台 MCP 角色随 A1 的进程
-角色拆分复用或再裁。这些字段不是厂商专件(D31 不涉及)。
+过行为对拍),A0 末只有 `api` 角色在跑。这些字段不是厂商专件(D31 不涉及)。
+**监督已裁决**:留到 A1/A2 重建出口时按单进程拓扑收敛,`role` 概念或删除或单值化,
+worker 分支随测试一并处理 —— 已写进 `tasks/todo.md` 的 A1 卡。
+
+**偏差 7 —— D33 的口径矛盾(执行方按「保留」处置,与 Owner 裁决冲突,已更正)。**
+监督在历史重写那条指令里写「MIT 声明可全删是错的」,据此把 D33 改成「保留」;执行方照做,
+保留了 `licenses/LoopForge-LICENSE` 并按「随附」写 README 与 `THIRD_PARTY_NOTICES.md`。
+该推断与 Owner 在 item 4 的裁决原文「MIT 声明可全删」直接冲突。监督本人已确认「Owner
+裁决优先于合规推断」,并给出事实依据(工作树内已无上游逐字代码,A4 另把上游代码从历史
+彻底剔除)。处置:删除 `licenses/LoopForge-LICENSE` 与 `licenses/` 目录,改写 README(中英)、
+`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md` 的相关表述,`tasks/plan.md` 的 D33 一节同步改回
+「全删」并写明这段矛盾与更正。**改后验收 5 的逐字相同项由 2 处变为 0 处。**
 
 ---
 
@@ -329,7 +369,7 @@ A2 三域重建时随操作一起回来。
 
 口径:路径在上游基准 revision 存在 → `upstream-derived`(必须重写,逐字节不等);
 不存在 → `looplite-native`。文件清单取自 `git ls-files`(含未跟踪且未忽略的文件),
-所以 `.codegraph/.gitignore` 也算在内 —— 这就是本节的 26 与验收 5 的 25 差一条的原因。
+所以 `.codegraph/.gitignore` 也算在内 —— 这就是本节的 27 与验收 5 的 26 差一条的原因。
 
 **upstream-derived:97**(全部已在 A0 逐文件重写,验收 5 实测逐字相同 0、实质等同 0)
 
@@ -433,10 +473,11 @@ web/login.html  <-  web/login.html
 web/login.js  <-  web/login.js
 ```
 
-**looplite-native:26**(A0 新写或位置改写)
+**looplite-native:27**(A0 新写或位置改写)
 
 ```
-tasks/evidence/A0-evidence.md
+tasks/evidence/content_check.py
+tasks/evidence/content_match.py
 .codegraph/.gitignore
 cmd/looplite/handover_unix_test.go
 internal/authsession/authsession.go
@@ -452,8 +493,8 @@ internal/preview/hardlink_windows.go
 internal/repo/credentials.go
 internal/repo/pagination.go
 internal/testutil/testutil.go
-licenses/LoopForge-LICENSE
 migrations/README.md
+tasks/evidence/A0-evidence.md
 tasks/evidence/attribution.py
 tasks/evidence/closure_table.py
 tasks/evidence/deletion_check.py
@@ -502,6 +543,7 @@ compose.yaml
 | `cmd/agentflow` → `cmd/looplite`、`cmd/agentflow-mcp` → `cmd/looplite-mcp` | 已改名 |
 | `internal/repo/codebuddy_sponsor.go` / `internal/repo/adapter.go` | 不存在 |
 | `web/monaco` / `web/vscode-web` / `web/vendor` | 不存在(许可条目同批清理) |
+| `licenses/`(上游 MIT 声明) | 不存在(Owner 裁决全删) |
 
 其它卫生项:
 
@@ -511,45 +553,79 @@ compose.yaml
 
 ---
 
-## 9. 未完成 / 已知缺口
+## 9. 监督裁决落档(2026-12-05)
 
-**1. 三个保留但当前没有 importer 的包。**按监督要求在此列出理由与最小保留形态,请复核;
-**执行方不自行决定删除**。
+A0 裁决:**有保留通过**。以下三项由监督裁决,执行方按裁决执行,不自行决定。
 
-| 包 | 保留理由 | 最小保留形态 | 计划中的消费者 |
+**裁决 1 —— 三个 0 importer 的包:全部保留。**
+
+| 包 | 裁决理由 | 最小保留形态 | 落点 |
 |---|---|---|---|
-| `internal/cronexpr` | D19:定时能力保留,到点「生成工单」,不派活 | 1 个实现文件 + 1 个测试文件,cron 表达式解析与 `Matches`/`Next` 语义与上游一致(已做对拍) | A2 的定时生成工单 |
-| `internal/fslock` | D3/A1:跨进程状态文件锁(单节点部署里 SQLite 之外的协调点) | 4 个文件:`fslock.go`(接口)+ `fslock_unix.go` / `fslock_windows.go`(平台实现)+ `fslock_test.go` | A1 骨架自洽 |
-| `internal/mcpclient` | D14:资源仓库要校验 MCP 服务定义可用 | 8 个文件(2 个实现 + 6 个测试),导出 API 与上游一致,`go test` 通过 | A2 资源仓库 |
+| `internal/cronexpr` | D19 定时生成工单是派活方本分,规格四明确要用 | 1 实现 + 1 测试(cron 语义与上游对拍一致,9 个测试) | A2 定时生成工单 |
+| `internal/fslock` | D3 单机部署里 SQLite 之外的跨进程状态文件锁 | 4 文件(接口 + unix/windows 实现 + 测试) | A1 骨架自洽 |
+| `internal/mcpclient` | D14 资源仓库要校验 MCP 服务定义可用;`MCPProbeResult` 的 `ToolCount` 字段需要真实的 ListTools 往返 | 8 文件(2 实现 + 6 测试),导出 API 与上游一致 | A2 资源仓库,**须做一次「薄」复核** |
 
-**2. 上游代码仍存在于公开历史,尚未清除。**`07bab9c` 导入 commit 仍把上游 3066 文件 /
+**裁决 2 —— `internal/mcpclient` 的薄复核要求(A2 卡)。**
+1811 行里 `CallTool` / `CallToolStructuredContext` 一类「调用远端 MCP 工具执行动作」的
+能力面,超出「校验定义可用」的边界。A2 落地资源仓库探测时**只保留探测所需的能力面**
+(连接、握手、`ListTools`);`CallTool` 一类执行面若无明确消费方则不落地。若探测定义确实
+需要调用工具做健康检查,须在 A2 证据包说明理由。已写进 `tasks/todo.md` 的 A2 卡。
+
+**裁决 3 —— `internal/config` 的 worker 角色与控制面字段(A1/A2 卡)。**
+`LoadEndpoints` 只有 `cmd/looplite` 一处调用,传入的 role 恒为 `"api"`,**worker 分支在
+生产路径不可达**,仅测试覆盖;`ControlURL`/`ControlToken`/`WorkerFallbackURL`/
+`AgentToolGateway`/`CollectorBase` 目前 0 消费者。它是上游双平面部署拓扑的遗留,与派活方
+单进程定位不符。留到 A1/A2 重建出口时按单进程拓扑收敛:role 概念或删除或单值化,worker
+分支随测试一并处理。已写进 `tasks/todo.md` 的 A1 卡。
+
+**配套 —— A2 的第一条验收。**
+`internal/application.PublicOperations()` 返回空清单,MCP 出口当前发布 0 个工具。这在 A0
+末态是预期的(A2 才建工具),但 A2 的第一条验收要写明:**MCP 工具清单非空,且 `tools/list`
+返回的工具与实际注册的工具逐一一致**。已写进 `tasks/todo.md` 的 A2 卡。
+
+---
+
+## 10. 未完成 / 已知缺口
+
+**1. 上游代码仍存在于公开历史,尚未清除。**`07bab9c` 导入 commit 仍把上游 3066 文件 /
 775073 行推入公开历史。GitHub 侧旧对象与旧引用也不会因强推立即物理清除(需等 GC 或联系
-支持)。本证据包不宣称「已彻底清除」。历史剔除是 Task A4 的范围,其验收第 1 条用与本包
-同一份 `tasks/evidence/upstream_diff.py`,判读规则见 `tasks/plan.md`。
+支持)。本证据包不宣称「已彻底清除」。历史剔除是 Task A4 的范围,其验收第 1 条用
+`tasks/evidence/content_match.py --mode history`(路径无关),判读规则见 `tasks/plan.md`。
+实测基线(当前历史里仍带上游字节的 blob 数):
 
-**3. A0 末没有可用的认证层。**`internal/httpapi` 只剩 `server.go`,登录路由
+```
+$ python tasks/evidence/content_match.py --root D:/codes/looplite --mode history
+looplite_history_blobs: 1854 file(s) with upstream bytes
+```
+
+**2. A0 末没有可用的认证层。**`internal/httpapi` 只剩 `server.go`,登录路由
 (`POST /api/auth/password`)随上游 auth handler 一起删除。`web/login.js` 已按该契约写好
 (POST `{"login":…,"password":…}`,401/403/429 分别映射中文文案),但当前页面上会落到通用失败
 文案。认证层随 A1 重建后生效。
 
-**4. MCP 出口发布 0 个工具。**见第 6 节偏差 4。
+**3. MCP 出口发布 0 个工具。**见第 6 节偏差 4 与第 9 节配套条目。
 
-**5. `internal/repo` 没有测试文件。**`internal/repo/opentest.go`(`OpenTest` /
+**4. `internal/repo` 没有测试文件。**`internal/repo/opentest.go`(`OpenTest` /
 `seedTestDefaults`)按 A.6.2 保留,当前没有测试调用它 —— A1 落地 SQLite 与工单表时才有
 消费方。
 
-**6. `internal/domain` 的 `resource.go` 里的 `ResourceVersion` / `ResourceRef` /
+**5. `internal/domain` 的 `resource.go` 里的 `ResourceVersion` / `ResourceRef` /
 `MCPProbeResult` 暂无消费方。**见第 6 节偏差 1。
 
-**7. `internal/config` 的 worker / 控制面 / 平台 MCP 角色字段暂无消费方。**见第 6 节偏差 6。
+**6. `internal/config` 的 worker / 控制面 / 平台 MCP 角色字段暂无消费方。**见第 6 节
+偏差 6 与第 9 节裁决 3。
+
+**7. 三个无 importer 的保留包。**见第 9 节裁决 1。
 
 ---
 
-## 10. 随包提交的复现脚本
+## 11. 随包提交的复现脚本
 
 | 脚本 | 用途 |
 |---|---|
-| `tasks/evidence/upstream_diff.py` | 验收 5(工作树逐字清零)与 A4 验收 1(历史剔除)同一份比对脚本 |
+| `tasks/evidence/upstream_diff.py` | 验收 5 的**按路径**比对(工作树) |
+| `tasks/evidence/content_check.py` | 验收 5 的**按内容**比对(路径无关,交叉复核;逐字 / 实质等同 / 二进制 三类分列) |
+| `tasks/evidence/content_match.py` | 同一套内容比对,`--mode history` 用于 **A4 验收第 1 条**(历史对象集) |
 | `tasks/evidence/closure_table.py` | 验收 8(保留闭包逐包直接内部依赖) |
 | `tasks/evidence/attribution.py` | 第 7 节归属列 |
 | `tasks/evidence/tree_count.py` | 第 2 节树净计数 |

@@ -53,4 +53,4 @@ LOOPLITE_DB_DSN=./looplite.db ./bin/looplite
 
 ## 许可证
 
-LoopLite 以 [Apache-2.0](LICENSE) 发布。本项目衍生自 LoopForge，其原有部分仍遵循 MIT 许可证——见 [licenses/LoopForge-LICENSE](licenses/LoopForge-LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+LoopLite 自有代码以 [Apache-2.0](LICENSE) 发布。本项目衍生自 [LoopForge](https://github.com/Tencent/LoopForge)，派生后已完成重写：当前代码树不含任何上游源码，上游的 MIT 许可证文本也不再随本项目分发。派生关系记录在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 [CHANGELOG.md](CHANGELOG.md)。

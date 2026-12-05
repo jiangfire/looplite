@@ -32,13 +32,14 @@
   - [x] 删 internal/repo/codebuddy_sponsor.go 与 internal/repo/adapter.go
   - [x] 留:apperr/config/credcrypt/cronexpr/fslock/authsession/preview/mcpclient/mcpserver/application(骨架)/testutil
   - [x] internal/testutil 处置:保留 RequireSymlink 与统一 skip 原因字符串;明确不引入 junction 降级(Windows Go 1.23+ junction 报为 ModeIrregular,不满足 archive.go:209 的 ModeSymlink 拒绝断言)—— 理由见 plan.md A.6.4
-  - 验收:①go build ./... && go vet ./... 绿;②go 与前端文件数/行数实测数字写进证据包;③厂商零保留四条 grep 逐条列 文件:行号+理由;④无空壳包、无残留 import、go mod tidy 两次后 diff 为空;⑤上游逐字代码清零(基准 revision = 上游 HEAD 1c48c25293147337c9d8ff9ef1fd6b923140a810,与导入 commit 交集 3042 文件;逐字相同文件数与忽略改名后实质等同文件数目标均为 0,非 0 须逐条列 文件:行号+理由);⑥许可声明:licenses/LoopForge-LICENSE 保留、根 LICENSE 保留不动、README License 段改写、THIRD_PARTY_NOTICES.md 删已失效 Superpowers 条目(web/monaco、vscode-web、vendor 删除时其许可一并清理,保留的 vendored 件 LICENSE 随件保留);⑦证据包标注「上游代码仍存在于公开历史,尚未清除」;⑧**保留闭包自洽**:逐包列直接内部依赖并标注是否在保留清单内,清单外依赖 = 失败(除非同批重写或删除),基线表见 plan.md 验收第 8 条
-  - 证据行:`go build ./...` exit=0;`go vet ./...` exit=0;`go test ./... -p=1 -count=1` 全绿(8 个包 ok,9 个包无测试文件);`gofmt -l .` 空输出;`python tasks/evidence/upstream_diff.py` → checked=97 verbatim_identical=0 substantively_equivalent=0;`python tasks/evidence/tree_count.py --ref d892750` → GO 1529 文件/328097 行、前端 680 文件/349994 行、合计 2985 文件,`--ref eaa19cf` → GO 82 文件/13566 行、前端 7 文件/663 行、合计 122 文件;`go mod tidy` 连跑两次产出一致、无 diff;验收 3 四条 grep 逐条见证据包;`python tasks/evidence/closure_table.py .` 全部依赖落在保留清单内;`python tasks/evidence/deletion_check.py .` → 上游 4077 文件中 97 个有对应物,14 个上游顶层树整树删除;`python tasks/evidence/link_check.py .` → checked=35 broken=0。**证据包:`tasks/evidence/A0-evidence.md`**(commit `eaa19cf`,未推送;A4 拥有强推)
-  - 遗留(已在证据包第 9 节列明,待监督复核):①`internal/cronexpr`、`internal/fslock`、`internal/mcpclient` 三个包按 A.6 保留清单留下,当前无 importer;②上游代码仍在公开历史(`07bab9c`),尚未清除;A4 处理;③A0 末无认证层,`POST /api/auth/password` 随 auth handler 删除,`web/login.js` 已按该契约写好待 A1 重建;④MCP 出口发布 0 个工具(`internal/application.PublicOperations()` 为空清单,按 plan.md「只留骨架类型」);⑤`internal/domain/resource.go` 为清单外新增(D16/D14 的类型落点);⑥`internal/domain/workflow.go` 的 `RunSummary` 改名 `OrderSummary`(run 概念随 D20/D30 消失);⑦`internal/repo/repo.go` 删掉上游的 `Store.StorageInfo()`(AGENTS.md repo 层规则 1);⑧`internal/config` 保留 worker/控制面/平台 MCP 角色字段,当前无消费者
+  - 验收:①go build ./... && go vet ./... 绿;②go 与前端文件数/行数实测数字写进证据包;③厂商零保留四条 grep 逐条列 文件:行号+理由;④无空壳包、无残留 import、go mod tidy 两次后 diff 为空;⑤上游逐字代码清零(基准 revision = 上游 HEAD 1c48c25293147337c9d8ff9ef1fd6b923140a810,与导入 commit 交集 3042 文件;逐字相同文件数与忽略改名后实质等同文件数目标均为 0,非 0 须逐条列 文件:行号+理由;**另做路径无关的内容比对**:上游 4077 个 blob 与全树逐内容比对,逐字相同 / 实质等同 / 二进制相同 三项均为 0);⑥许可声明(**Owner 裁决:全删**):licenses/LoopForge-LICENSE 删除、`licenses/` 目录消失、根 LICENSE 保留不动、README 与 README.zh-CN 的 License 段改写、THIRD_PARTY_NOTICES.md 派生段同步改写并删已失效 Superpowers 条目(web/monaco、vscode-web、vendor 删除时其许可一并清理,保留的 vendored 件 LICENSE 随件保留);⑦证据包标注「上游代码仍存在于公开历史,尚未清除」;⑧**保留闭包自洽**:逐包列直接内部依赖并标注是否在保留清单内,清单外依赖 = 失败(除非同批重写或删除),基线表见 plan.md 验收第 8 条
+  - 证据行:`go build ./...` exit=0;`go vet ./...` exit=0;`go test ./... -p=1 -count=1` 全绿(8 个包 ok,9 个包无测试文件);`gofmt -l .` 空输出;`python tasks/evidence/upstream_diff.py` → checked=97 verbatim_identical=0 substantively_equivalent=0;`python tasks/evidence/content_check.py` → VERBATIM 0 / EQUIVALENT 0 / BINARY 0(路径无关复核);`python tasks/evidence/tree_count.py --ref d892750` → GO 1529 文件/328097 行、前端 680 文件/349994 行、合计 2985 文件,`--ref eaa19cf` → GO 82 文件/13566 行、前端 7 文件/663 行、合计 122 文件;`go mod tidy` 连跑两次产出一致、无 diff;验收 3 四条 grep 逐条见证据包;`python tasks/evidence/closure_table.py .` 全部依赖落在保留清单内;`python tasks/evidence/deletion_check.py .` → 上游 4077 文件中 97 个有对应物,14 个上游顶层树整树删除;`python tasks/evidence/link_check.py .` → checked=35 broken=0。**证据包:`tasks/evidence/A0-evidence.md`**
+  - 遗留(证据包第 9 节;监督已裁决的标 ✅):①`internal/cronexpr`、`internal/fslock`、`internal/mcpclient` 三个包按 A.6 保留清单留下,当前无 importer —— **监督裁决:三个全部保留**(cronexpr → D19 定时生成工单,规格四要用;fslock → D3 单机部署的跨进程状态文件锁,A1 要用;mcpclient → D14 资源仓库校验 MCP 服务定义,**A2 落地时须做一次「薄」复核**,见 A2 卡);②上游代码仍在公开历史(`07bab9c`),尚未清除;A4 处理;③A0 末无认证层,`POST /api/auth/password` 随 auth handler 删除,`web/login.js` 已按该契约写好待 A1 重建;④MCP 出口发布 0 个工具(`internal/application.PublicOperations()` 为空清单,按 plan.md「只留骨架类型」)—— A2 第一条验收见 A2 卡;⑤`internal/domain/resource.go` 为清单外新增(D16/D14 的类型落点);⑥`internal/domain/workflow.go` 的 `RunSummary` 改名 `OrderSummary`(run 概念随 D20/D30 消失);⑦`internal/repo/repo.go` 删掉上游的 `Store.StorageInfo()`(AGENTS.md repo 层规则 1);⑧`internal/config` 保留 worker/控制面/平台 MCP 角色字段,worker 分支在生产路径不可达 —— 见 A1/A2 卡
 
 ## Phase A1: 骨架自洽
 
 - [ ] Task A1: migrations 装配 + SQLite 落地 + config/authsession/credcrypt/fslock/apperr/cronexpr 接通
+  - [ ] `internal/config` 按单进程拓扑收敛:`LoadEndpoints` 目前只有 `cmd/looplite` 一处调用,传入的 role 恒为 `"api"`,**worker 分支在生产路径不可达**(仅测试覆盖);`ControlURL`/`ControlToken`/`WorkerFallbackURL`/`AgentToolGateway`/`CollectorBase` 目前 0 消费者,是上游双平面部署拓扑的遗留,与派活方单进程定位不符。期望:role 概念或删除或单值化,worker 分支随测试一并处理
   - 验收:单二进制在 Windows 真机启动,空态正常;build/vet 绿
 
 ## Phase A2: 三域重建
@@ -51,7 +52,9 @@
   - [ ] 出口:MCP 工具 + CLI + HTTP 按规格五
   - [ ] 定时生成工单(D19)
   - [ ] 前端重做:工单板/需求池/资源仓库/人工关口
+  - [ ] **`internal/mcpclient` 薄复核(D14)**:资源仓库探测落地时只保留探测所需的能力面(连接、握手、`ListTools` —— `MCPProbeResult` 的 `ToolCount` 字段需要真实的 ListTools 往返);`CallTool`/`CallToolStructuredContext` 一类「调用远端 MCP 工具执行动作」的能力面,若无明确消费方则不落地。若探测定义确实需要调用工具做健康检查,须在 A2 证据包说明理由
   - 验收:规格五接口全通;A7 三类模板各建一工单走完;CAS 并发单领;定时生成一条并被领走
+  - 验收(**第一条**):MCP 工具清单**非空**,且 `tools/list` 返回的工具与实际注册的工具**逐一一致**(A0 末 `internal/application.PublicOperations()` 为空清单,MCP 出口发布 0 个工具,这是骨架期状态,A2 必须补上)
 
 ## Phase A3: 自优化闭环
 
