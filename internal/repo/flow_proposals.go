@@ -92,10 +92,13 @@ func (r *FlowTemplatesRepo) TemplateBaseline(templateID string) domain.WindowMet
 
 // AutoEffectCooldownActive reports whether the template took an automatic
 // effect within the cooldown. A hit forces the next proposal to a human.
+// The window counts from the effect time (decided_at), not the proposal
+// time: a proposal parked long before it took effect must not shorten the
+// cooldown of the change that actually shipped.
 func (r *FlowTemplatesRepo) AutoEffectCooldownActive(templateID string, now time.Time) bool {
 	var count int64
 	r.DB.Model(&workflowTemplateProposalRow{}).
-		Where("template_id = ? AND status = ? AND created_at >= ?",
+		Where("template_id = ? AND status = ? AND decided_at >= ?",
 			strings.TrimSpace(templateID), domain.ProposalAutoEffective, now.Add(-AutoEffectCooldown)).
 		Count(&count)
 	return count > 0
@@ -167,7 +170,7 @@ func (r *FlowTemplatesRepo) AutoEffectTemplateProposal(id string, now time.Time)
 	if err := r.DB.Transaction(func(tx *gorm.DB) error {
 		var recent int64
 		if err := tx.Model(&workflowTemplateProposalRow{}).
-			Where("template_id = ? AND status = ? AND created_at >= ?",
+			Where("template_id = ? AND status = ? AND decided_at >= ?",
 				proposal.TemplateID, domain.ProposalAutoEffective, now.Add(-AutoEffectCooldown)).
 			Count(&recent).Error; err != nil {
 			return err
@@ -188,6 +191,7 @@ func (r *FlowTemplatesRepo) AutoEffectTemplateProposal(id string, now time.Time)
 		return tx.Model(&workflowTemplateProposalRow{}).Where("id = ?", id).Updates(map[string]any{
 			"proposed_version": published.Version,
 			"status":           domain.ProposalAutoEffective,
+			"decided_at":       timePtr(now),
 		}).Error
 	}); err != nil {
 		return domain.TemplateProposal{}, err

@@ -271,3 +271,50 @@ func TestTemplateProposalWindowWaitsForSamples(t *testing.T) {
 		t.Fatalf("after the fallback window: %d closed, rollback %+v", len(closed), closed[0].Rollback)
 	}
 }
+
+// The cooldown counts from the effect time, not the proposal time: a
+// proposal parked for eight days before it took effect must still put the
+// template into cooldown, and an effect eight days ago must not.
+func TestTemplateProposalCooldownCountsFromTheEffectTime(t *testing.T) {
+	store, err := OpenTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	base := proposalBase(t, store, "cooled")
+	proposal := newProposal(t, store, base, "冷却口径的措辞")
+	now := time.Now().UTC()
+
+	// The proposal sat parked for eight days, then took effect now.
+	if err := store.DB.Model(&workflowTemplateProposalRow{}).
+		Where("id = ?", proposal.ID).
+		Update("created_at", now.Add(-8*24*time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if store.AutoEffectCooldownActive("cooled", now) {
+		t.Fatal("a parked proposal must not hold the cooldown before taking effect")
+	}
+	if _, err := store.AutoEffectTemplateProposal(proposal.ID, now); err != nil {
+		t.Fatalf("effect after the long park: %v", err)
+	}
+
+	// The effect stamps decided_at: the cooldown is active now, and a
+	// racing effect on a second proposal is refused.
+	if !store.AutoEffectCooldownActive("cooled", now) {
+		t.Fatal("an effect inside the cooldown must hold it")
+	}
+	stored, _ := store.TemplateProposal(proposal.ID)
+	if stored.DecidedAt.IsZero() || !stored.DecidedAt.Equal(now.UTC()) {
+		t.Fatalf("decided_at = %v, want the effect time %v", stored.DecidedAt, now.UTC())
+	}
+	current, _ := store.FlowTemplate("cooled")
+	second := newProposal(t, store, current, "再改一次")
+	if _, err := store.AutoEffectTemplateProposal(second.ID, now); !errors.Is(err, ErrFrequencyLimit) {
+		t.Fatalf("racing effect inside the cooldown: %v, want ErrFrequencyLimit", err)
+	}
+
+	// Eight days later the cooldown has expired.
+	if store.AutoEffectCooldownActive("cooled", now.Add(8*24*time.Hour)) {
+		t.Fatal("the cooldown must expire after seven days")
+	}
+}

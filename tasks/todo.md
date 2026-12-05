@@ -92,7 +92,7 @@
 1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前:仅链接 + preview)
 2. 人工关口的逐条判定,是否允许 agent 只读回看人的驳回意见?(当前:可读,经评论串)
 3. 定时规则是否需要限制同一模板的生成速率?(当前:不限)
-4. A3 的 LLM 走哪个 provider 与端点?(当前:internal/llm 抽象 provider/baseURL/model,凭据走 credcrypt,待定)
+4. ~~A3 的 LLM 走哪个 provider 与端点?~~ **已裁决(Owner,2026-12-05)**:「openai端点呗,可以自己配置的」——internal/llm 对接 OpenAI 兼容端点(chat/completions),baseURL/model/API key 全部用户自配置,不绑定厂商;key 走 credcrypt 封存(`lf1:` 前缀,plaintext env 兜底)。与 A3 落的抽象一致,无硬编码处。
 
 ## 验证命令基线
 
