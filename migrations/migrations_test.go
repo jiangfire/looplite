@@ -8,7 +8,7 @@ import (
 )
 
 func TestScriptsAreOrderedAndComplete(t *testing.T) {
-	list, err := Scripts()
+	list, err := Scripts(DialectSQLite)
 	if err != nil {
 		t.Fatal(err)
 	}

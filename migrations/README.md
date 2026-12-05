@@ -5,10 +5,44 @@ this directory. The platform never runs these scripts itself: the operator
 applies them with the database client of their choice, in numeric order, and
 restarts the service afterwards.
 
+## Two dialects
+
+SQLite and MySQL do not share a dialect of DDL: a self-incrementing primary
+key, a named index and a default on a text column are spelled differently,
+and no spelling of them serves both. So the scripts live in two directories:
+
+- `sqlite/` — the scripts for SQLite, the primary store of a single-node
+  deployment (D3).
+- `mysql/` — the scripts for MySQL 8.
+
+Both directories hold the same schema: the same tables, the same columns in
+the same order, the same primary keys, the same indexes and the same seed
+rows. Only the spelling differs.
+
+`looplite -migrate` applies the scripts of the dialect the database speaks:
+the runner reads the name of the dialect from the connection and takes the
+scripts from the matching directory. A script of one dialect never runs
+against the other.
+
+Three things differ between the two dialects and are worth knowing before
+writing a script:
+
+- MySQL 8 has no `CREATE INDEX IF NOT EXISTS` (error 1061) and SQLite cannot
+  carry a *named* index inside `CREATE TABLE`. The MySQL scripts therefore
+  declare their indexes inside the `CREATE TABLE` statement, the SQLite ones
+  after it.
+- MySQL has no transactional DDL: a script that fails halfway leaves the
+  tables it created behind. Re-running it is safe (every statement is
+  guarded), but the operator should look at the log.
+- MySQL reads a backslash inside a string literal as an escape, SQLite reads
+  it as a character. The MySQL seed scripts therefore double every backslash
+  of a value; the rows they hold are the same rows.
+
 ## Rules
 
 - One script per change. Name it `NNN_description.sql`, with `NNN` increasing
-  across the branch. The number is the apply order.
+  across the branch and across both directories. The number is the apply
+  order.
 - A script must be safe to run against the version that is deployed now, and
   it must say what it changes: a comment at the top states the version it
   applies to and what the operator has to do before or after running it.
@@ -17,17 +51,28 @@ restarts the service afterwards.
 - `repo.Open()` only adds missing tables, columns and indexes with gorm's
   incremental DDL. It never rewrites data, never drops anything and never
   seeds rows.
+- A change of the schema lands in both directories. The parity test
+  (`migrations/parity_test.go`) compares the two script sets, the schema the
+  service builds for itself and the rows of the seeds in every test run; the
+  continuous integration compares the two running databases as well.
 
 ## Applying a script
 
 ```bash
-sqlite3 /var/lib/looplite/looplite.db < migrations/001_example.sql
+sqlite3 /var/lib/looplite/looplite.db < migrations/sqlite/001_example.sql
 ```
 
 For MySQL:
 
 ```bash
-mysql -u looplite -p looplite < migrations/001_example.sql
+mysql -u looplite -p looplite < migrations/mysql/001_example.sql
+```
+
+The runner does the same in one step, and it writes down every script it
+applied in the `schema_migrations` table:
+
+```bash
+looplite -migrate
 ```
 
 ## Freeze rule
@@ -37,4 +82,7 @@ published. From then on it is frozen: a later schema change is a new script,
 never an edit of the executed one. Editing a baseline is only allowed while
 no real environment has applied it (looplite pre-release, 2026-12: 001 was
 edited in place for the schedule-rule columns of D19 under this rule, with
-the supervisor's approval).
+the supervisor's approval; it was edited once more the same day, to add the
+index `idx_schedule_rules_due` the row models declare and the script had
+left out — no real environment had applied 001 at that point, and the MySQL
+twin of 001 was written the same way).

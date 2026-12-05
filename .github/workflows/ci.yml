@@ -1,0 +1,166 @@
+name: ci
+
+# The continuous integration of the platform: the chain of the work order must
+# hold on every database the platform supports.
+#
+# Two jobs run the same chain, one on SQLite and one on MySQL, and a third one
+# compares what the two runs left behind. A MySQL job that passes while the
+# SQLite job fails is a red build: the comparison is what keeps the two
+# databases honest.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite:
+    name: the chain on sqlite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: test
+        run: go test ./...
+      - name: the throwaway keys of the run
+        # A key of the run, not a credential of anything: it seals the test
+        # account of a database that dies with the job.
+        run: |
+          echo "LOOPLITE_CREDENTIAL_KEYS=test:$(openssl rand -base64 32 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "LOOPLITE_SESSION_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: the binary
+        run: go build -o "$RUNNER_TEMP/looplite" ./cmd/looplite
+      - name: the migrations run once and change nothing the second time
+        env:
+          LOOPLITE_DB_DSN: ${{ runner.temp }}/chain.db
+        run: |
+          "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/first.log"
+          grep -q "applied \[1 2 3 4 5 6 7\]" "$RUNNER_TEMP/first.log"
+          "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/second.log"
+          grep -q "nothing to apply" "$RUNNER_TEMP/second.log"
+      - name: the business chain on a real database
+        env:
+          LOOPLITE_E2E_DSN: ${{ runner.temp }}/chain.db
+          LOOPLITE_E2E_SUMMARY: ${{ runner.temp }}/summary.txt
+        run: go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase -v
+      - name: the chain on the binary that ships
+        env:
+          LOOPLITE_DB_DSN: ${{ runner.temp }}/chain.db
+          LOOPLITE_CI_PORT: 18080
+        run: bash .github/ci/chain.sh "$RUNNER_TEMP/looplite"
+      - name: the summary of the run
+        run: |
+          cat "$RUNNER_TEMP/summary.txt"
+          mkdir -p summary
+          cp "$RUNNER_TEMP/summary.txt" summary/summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary-sqlite
+          path: summary/summary.txt
+
+  mysql:
+    name: the chain on mysql
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8
+        env:
+          # The passwords of a throwaway container that dies with the job.
+          MYSQL_ROOT_PASSWORD: looplite-ci-root
+          MYSQL_DATABASE: looplite
+          MYSQL_USER: looplite
+          MYSQL_PASSWORD: looplite-ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build and vet
+        run: |
+          go build ./...
+          go vet ./...
+      - name: test
+        run: go test ./...
+      - name: the throwaway keys of the run
+        run: |
+          echo "LOOPLITE_CREDENTIAL_KEYS=test:$(openssl rand -base64 32 | tr -d '\n')" >> "$GITHUB_ENV"
+          echo "LOOPLITE_SESSION_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: the address of the database
+        run: |
+          echo "::add-mask::looplite-ci"
+          echo "::add-mask::looplite-ci-root"
+          echo "LOOPLITE_MYSQL_DSN=looplite:looplite-ci@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/looplite" >> "$GITHUB_ENV"
+          echo "LOOPLITE_MYSQL_ROOT_DSN=root:looplite-ci-root@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/" >> "$GITHUB_ENV"
+      - name: the binary
+        run: go build -o "$RUNNER_TEMP/looplite" ./cmd/looplite
+      - name: the migrations really run on MySQL
+        run: |
+          LOOPLITE_DB_DSN="$LOOPLITE_MYSQL_DSN" "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/first.log"
+          grep -q "applied \[1 2 3 4 5 6 7\]" "$RUNNER_TEMP/first.log"
+          LOOPLITE_DB_DSN="$LOOPLITE_MYSQL_DSN" "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/second.log"
+          grep -q "nothing to apply" "$RUNNER_TEMP/second.log"
+      - name: the business chain on a real database
+        run: |
+          LOOPLITE_E2E_DSN="$LOOPLITE_MYSQL_DSN" \
+            LOOPLITE_E2E_SUMMARY="$RUNNER_TEMP/summary.txt" \
+            go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase -v
+      - name: the cases MySQL handles differently
+        run: |
+          LOOPLITE_E2E_DSN="$LOOPLITE_MYSQL_DSN" \
+            go test ./internal/httpapi/ -run TestTheMySQLStoreRoundTripsTheHardCases -v
+      - name: the chain on the binary that ships
+        env:
+          LOOPLITE_CI_PORT: 18080
+        run: LOOPLITE_DB_DSN="$LOOPLITE_MYSQL_DSN" bash .github/ci/chain.sh "$RUNNER_TEMP/looplite"
+      - name: the schema of the two databases is the same
+        run: |
+          LOOPLITE_DB_DSN="$RUNNER_TEMP/parity.db" "$RUNNER_TEMP/looplite" -migrate
+          LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
+            LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
+            go test ./migrations/ -run TestTheLiveDatabasesHoldTheSameSchema -v
+      - name: the schema the service builds for itself is the schema the scripts install
+        run: |
+          LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
+            LOOPLITE_PARITY_MYSQL_ROOT_DSN="$LOOPLITE_MYSQL_ROOT_DSN" \
+            LOOPLITE_PARITY_AUTOMIGRATE_DB=looplite_automigrate \
+            go test ./migrations/ -run TestTheMySQLSchemaOfTheServiceMatchesTheScripts -v
+      - name: the summary of the run
+        run: |
+          cat "$RUNNER_TEMP/summary.txt"
+          mkdir -p summary
+          cp "$RUNNER_TEMP/summary.txt" summary/summary.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary-mysql
+          path: summary/summary.txt
+
+  compare:
+    name: the two runs agree
+    needs: [sqlite, mysql]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: summaries
+      - name: the two runs left the same state behind
+        run: |
+          echo "the summary of the SQLite run:"
+          cat summaries/summary-sqlite/summary.txt
+          echo "the summary of the MySQL run:"
+          cat summaries/summary-mysql/summary.txt
+          diff -u summaries/summary-sqlite/summary.txt summaries/summary-mysql/summary.txt

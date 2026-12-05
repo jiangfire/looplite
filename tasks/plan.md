@@ -643,6 +643,14 @@ internal/preview 的完整内部依赖:`internal/domain`(非测试)、`internal/
 
 - [x] **Checkpoint A**:①外部 agent 经 MCP/CLI 领活 → 回写 → 人工关口 → 完成,链路闭环(至少一种真实 agent 验证);②工单字段完整性(需求 + 逐条验收 + 流程模板 + 锁版本资源 + 逐条自评);③多流程各一条(至少两个不同流程模板各走一遍);④定时生成一条(非人工创建,被 agent 领走完成) —— **有保留通过(2026-12-05,监督独立复验)**:卡面四条全部成立(监督自建环境与账号从头复走一遍,不采信走查包);唯一保留项是构建回归(`tasks/evidence/a4/` 两个 helper 同目录同包致 `main redeclared`),已修(各挪独立子目录,内容零改动)并实测 `go build/vet/test ./...` 三绿,监督复跑后收官。走查同时抓到并修复一个出口级缺陷:`internal/mcpserver/schema.go` 只给 POST/PUT 挂请求体 schema,PATCH 落分支外 → `update_work_order` 在 MCP 出口被整体拒绝(代理回写环断头),修复 + 钉子测试 `fdc2c74`。证据包 `tasks/evidence/checkpoint-A-walk.md`。
 
+### Task A-CI
+
+- [ ] **Task A-CI**:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线选**甲=脚本分方言**(已报监督,msg_c4c9b1dae945) —— 理由:两套 DDL 拼写无公共子集(MySQL 8 无 `CREATE INDEX IF NOT EXISTS`,SQLite 不能在 `CREATE TABLE` 里带命名索引),中立脚本只是把差异挪进代码生成器,且与「代码不做迁移、基线一律写 SQL 脚本」的仓库规则冲突;分方言的代价(两份脚本会漂)由机器看:`migrations/parity_test.go` 每次 `go test ./...` 比三层(方言↔方言、脚本↔服务自建 schema、种子↔种子),CI 再比两个活库。
+  - 交付:`migrations/sqlite/`(7 个,原样搬迁)+ `migrations/mysql/`(7 个,新写);运行器分方言;`internal/httpapi/chain_e2e_test.go`(真 HTTP 真库全链,含 token 打人工关口 → 403 断言);`.github/ci/chain.sh`(出厂二进制 + curl 同一条链);`.github/workflows/ci.yml`(sqlite / mysql / compare 三 job,`mysql:8` service container,`go-version-file: go.mod`);`migrations/live_parity_test.go`(活库 schema 对比);`migrations/README.md` 方言说明改写。
+  - 改过的既有件(已记证据包):`migrations/sqlite/001_baseline.sql` 补 `idx_schedule_rules_due`(模型声明、脚本漏写;001 从未在任何真实环境执行过,属未发布脚本的原位修订);`internal/repo/models.go` 三处复合索引补 `priority:1`(gorm 按 priority 排序,未写 priority 的列默认 10 → 生成成反序列,与脚本正序不符)。
+  - 验收:CI 三 job 绿并给出链接;MySQL 迁移真跑且两库 schema 可比;全链断言两侧都过;两侧摘要(终态/版本/事件数/验收判定数/产出数/关口结论)`diff` 逐字相同;workflow 内无真实凭据。
+  - **边界**:本机无 Docker/Podman/MySQL,MySQL 那 7 个脚本**从未在本地执行过**,CI 是其首次执行;CI 红就是红,报监督,不为绿而改业务逻辑或跳过 MySQL job。证据包 `tasks/evidence/A-CI-evidence.md`。
+
 ## Risks and Mitigations
 
 | 风险 | 影响 | 缓解 |

@@ -87,6 +87,18 @@
 
 - [x] Checkpoint A:①真实 agent 经 MCP/CLI 领活→回写→人工关口→完成闭环;②工单字段完整性;③多流程各一条;④定时生成一条 —— 有保留通过(监督独立复验,2026-12-05);四条实测见证据包 `tasks/evidence/checkpoint-A-walk.md`(MCP 7 工具全环 200 / 锁版本资源 D23 实证 / 两模板各走一条 / 定时件被 agent 领走完成)。保留项=构建回归,已修(`tasks/evidence/a4/` 两 helper 各挪独立子目录)并三绿;走查另修复 MCP PATCH 请求体 schema 缺陷(`fdc2c74`)。A4 backup 标记已于过线后删除(远端+本地)并补记
 
+## Task A-CI: 把 MySQL 验证放进 GitHub Actions
+
+- [ ] Task A-CI:Owner 裁决「MySQL 验证放 GitHub Actions,不是降级 SQLite-only,D3 不动」;路线**甲=脚本分方言**(已报监督,msg_c4c9b1dae945)——证据包 `tasks/evidence/A-CI-evidence.md`
+  - [x] 脚本分方言:`migrations/sqlite/`(7 个,原样搬迁)+ `migrations/mysql/`(7 个,新写);运行器按 `db.Dialector.Name()` 取目录(`migrations.Apply`)
+  - [x] 静态漂移检查三层(`migrations/parity_test.go`,每次 `go test ./...` 都跑):方言↔方言、脚本↔服务自建 schema、种子↔种子;当场抓出三处真实漂移并修(001 补 `idx_schedule_rules_due`;两处复合索引补 `priority:1` 修正 gorm 的反序列)
+  - [x] 真机闭环两遍(SQLite 侧本地已过):①`internal/httpapi/chain_e2e_test.go`(真 HTTP 真库,含「token 打人工关口 → 403」断言)②`.github/ci/chain.sh`(出厂二进制 + curl)
+  - [x] CI 工作流 `.github/workflows/ci.yml`:sqlite / mysql(`mysql:8` service container,端口走 `job.services.mysql.ports[3306]`)/ compare 三 job;`go-version-file: go.mod`;迁移连跑两次且第二次必须 `nothing to apply`
+  - [x] MySQL 专项硬骨头(`TestTheMySQLStoreRoundTripsTheHardCases`):反斜杠与引号回读、>64KB 长文本(longtext 而非 TEXT)、同版本并发写只许一个赢(行锁路径)
+  - [x] 活库 schema 对比(`migrations/live_parity_test.go`):两个活库比 + 服务自建 schema 与脚本 schema 比
+  - [x] `migrations/README.md` 方言说明改写,与真实目录结构一致(卡面要求)
+  - [ ] **推远端跑 CI,回填 Actions 链接与结论** —— 本机无 Docker/Podman/MySQL,MySQL 脚本**首次执行**在 CI;CI 红就是红,报监督,不改业务逻辑凑绿
+
 ## 开放问题(等用户答案)
 
 1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前:仅链接 + preview)

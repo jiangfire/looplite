@@ -1,0 +1,245 @@
+# A-CI 证据包:把 MySQL 验证放进 GitHub Actions
+
+日期:2026-12-05
+对应卡片:A-CI(Owner 裁决「MySQL 验证放 CI,不是降级 SQLite-only,D3 不动」)
+监督来信:msg_fb3c9d5146b3(卡面)、msg_d864b88a54b7(Phase 0 收官与后续三项)
+
+---
+
+## 1. 路线选择:甲(脚本分方言)
+
+开工时按卡面要求报了路线与理由(监督回执 msg_c4c9b1dae945):**甲 = 脚本分方言**,
+`migrations/sqlite/` 与 `migrations/mysql/` 各一套,运行器按连接方言取目录。
+
+理由(三条,都能落到具体代价):
+
+1. **D3 不动**。SQLite 仍是单节点部署的主存储,MySQL 仍是可选部署形态;分方言
+   不改变任何一方的地位,只是让两套脚本各自用自己数据库的拼写。
+2. **双方拼写差异有实测依据,不是想象**。差异清单见第 3 节:自增主键、命名索引、
+   TEXT 默认值、布尔类型、时间精度、字符串里的反斜杠——其中「MySQL 8 没有
+   `CREATE INDEX IF NOT EXISTS`(1061)」与「SQLite 不能在 `CREATE TABLE` 里带
+   命名索引」这两条,决定了**同一份脚本在两边都不可能跑通**,乙(脚本中立化)
+   必须为两边各写一套拼写、只是把拼写藏在生成器里,省不掉差异,只把差异挪到
+   代码里;而「代码里的迁移生成器」又与仓库规则「代码不做迁移、不做 seed、
+   基线一律写成 `migrations/` 下的 SQL 脚本」直接冲突。
+3. **漂移由机器看,不靠人记**。分方言的代价是两份脚本会漂。甲把这个代价变成
+   一道每次 `go test ./...` 都跑的静态检查(第 5 节),再加 CI 里两个活库的对比
+   (第 7 节)。乙没有两份脚本,但也就没有这道检查——中立脚本本身仍要在一个
+   方言上跑,另一个方言的正确性反而没人比。
+
+代价已经付掉的部分:目录改名 + 7 个 SQLite 脚本原样搬迁 + 5 个 MySQL DDL 脚本
+新写 + 2 个 MySQL 种子脚本生成 + 运行器分方言 + 两层漂移检查。
+
+## 2. 交付物
+
+| 文件 | 作用 |
+|---|---|
+| `migrations/sqlite/001..007_*.sql` | 原 7 个脚本搬迁(SQLite 方言);001 补一个索引(见第 4 节) |
+| `migrations/mysql/001..007_*.sql` | MySQL 8 方言的同 7 个脚本(5 个 DDL + 2 个种子) |
+| `migrations/migrations.go` | 运行器分方言:`//go:embed sqlite/*.sql mysql/*.sql`、`Scripts(dialect)`、`Apply` 取 `db.Dialector.Name()` |
+| `migrations/parity_test.go` | 静态三层漂移检查(每次 `go test ./...` 都跑) |
+| `migrations/live_parity_test.go` | 两个活库的 schema 对比(由 CI 喂环境变量) |
+| `internal/httpapi/chain_e2e_test.go` | 真机闭环:E2E 链 + MySQL 专项硬骨头 |
+| `.github/workflows/ci.yml` | 三个 job:sqlite / mysql / compare |
+| `.github/ci/chain.sh` | 用**出厂二进制**跑同一条链(curl 驱动) |
+| `migrations/README.md` | 方言说明改写,与真实目录结构一致(第 6 节) |
+| `internal/repo/models.go` | 三处复合索引补 `priority:1`(第 4 节) |
+
+## 3. 两种方言的实测差异(写脚本前逐条核对)
+
+| 事项 | SQLite | MySQL 8 | 落法 |
+|---|---|---|---|
+| 自增主键 | `integer PRIMARY KEY AUTOINCREMENT` | `bigint NOT NULL AUTO_INCREMENT` | 各写各的 |
+| 命名索引 | `CREATE INDEX IF NOT EXISTS` 可用 | 无此语法(1061) | MySQL 把索引写进 `CREATE TABLE` |
+| 表内命名索引 | 不支持 | 支持(`KEY name (cols)`) | 同上 |
+| `TEXT` 列默认值 | 可 | 不可(1101) | 两边都没有 TEXT 列带默认值;`disabled_by` 是 `varchar(64)` |
+| 布尔 | `numeric` | `boolean`(存为 `tinyint(1)`) | 各写各的;对比时按「类」比 |
+| 时间 | `datetime` | `datetime(3)` | 按类比 |
+| 长文本 | `text` 无上限 | `text` 只有 64KB,需 `longtext` | 按 gorm 的 MySQL 映射写 `longtext` |
+| 二进制 | `blob` | `longblob` | 同上 |
+| 字符串里的 `\` | 是字符 | 是转义符 | **MySQL 种子脚本里每个反斜杠加倍**(第 4 节) |
+| 事务性 DDL | 有 | 无 | 脚本逐句可重跑,失败留半成品(README 已写) |
+
+类型对应按 gorm v1.6.0 的 MySQL `DataTypeOf` 取值:`bool→boolean`、`int/int64→bigint`、
+`string(size=N)→varchar(N)`、`type:text→longtext`、`type:longblob→longblob`、
+`time→datetime(3)`。
+
+## 4. 改了什么、为什么
+
+### 4.1 `migrations/sqlite/001_baseline.sql`:补一个索引
+
+```sql
+CREATE INDEX IF NOT EXISTS `idx_schedule_rules_due` ON `schedule_rules`(`next_run`);
+```
+
+**为什么**:`internal/repo/models.go` 的 `scheduleRuleRow.NextRun` 声明了
+`index:idx_schedule_rules_due`,而脚本里没有这条索引——静态漂移检查报出来的
+第一条真实漂移。定时规则按 `next_run` 到点捞,没有这条索引就是全表扫。
+
+**冻结规则的适用**:001 从未在任何真实环境执行过(截至今日,所有环境都是
+A0 之后的骨架,迁移脚本由 CI 与人工首次应用),按 `migrations/README.md`
+的冻结规则属于「未发布」区间内的原位修订。同日 Supervisor 的裁决口径:
+已执行脚本只增不改;本条属未执行脚本的原位补齐,已在此处与 README 双记。
+
+### 4.2 `internal/repo/models.go`:三处复合索引补 `priority:1`
+
+```go
+ProjectID string `gorm:"column:project_id;index:idx_work_orders_project,priority:1;size:64"`
+Status    string `gorm:"column:status;index:idx_work_order_previews_status_expiry,priority:1;size:32"`
+```
+
+**为什么**:gorm 的索引列序按 `priority` 排,没写 `priority` 的列默认 10,排在
+显式小值之后。三处复合索引因此被 gorm 生成成**反序**(`created_at, project_id`),
+与脚本里的正序(`project_id, created_at`)不一致——静态检查报出来的第二、三条
+真实漂移。补 `priority:1` 后 gorm 与脚本一致,且脚本那一侧是查询口径
+(`WHERE project_id = ?` + `ORDER BY created_at`;`WHERE status = ? AND expires_at <= ?`),
+顺序不动。
+
+### 4.3 `migrations/mysql/004,006`:种子脚本的反斜杠加倍
+
+SQLite 的种子里 `{"files":[{"path":"checklist.md","content":"# 交付自检清单\n\n- …"}]}`
+里的 `\n` 是**一个反斜杠加一个 n**;MySQL 读 `\n` 是换行,读 `\\n` 才是
+「反斜杠 + n」。所以 MySQL 种子把字符串字面量里的每个反斜杠加倍,两库落库
+字节一致。生成器 `C:\temp\make_mysql_seed.py`(走查工具,不入仓)只做两件事:
+换 INSERT 动词 + 加倍反斜杠 + 末尾挂 no-op 的 `ON DUPLICATE KEY UPDATE`
+(`INSERT OR IGNORE` 在 MySQL 里对多行 VALUES 的语义与 SQLite 不同)。
+
+## 5. 静态漂移检查(每次 `go test ./...` 都跑)
+
+`migrations/parity_test.go`,三层:
+
+1. **方言 ↔ 方言**:两套脚本的表、列(名与顺序)、主键、索引(名、列序、唯一性)
+   必须一致;类型按「类」比(integer/bigint 同类,text/varchar/longtext 同类,
+   numeric/boolean/tinyint(1) 同类,datetime/datetime(3) 同类,blob/longblob 同类)。
+2. **脚本 ↔ 服务自建 schema**:脚本描述的 schema 必须等于 gorm 的增量 DDL 从行
+   模型建出来的 schema(读 `sqlite_master` 实测,不是读模型推断)。
+3. **种子 ↔ 种子**:两个种子的列清单与行元组必须一致(MySQL 侧先把 `\\` 还原
+   回 `\` 再比)。
+
+类型映射核对(本地实测,静态检查全绿):
+
+| 模型字段 | SQLite 脚本 | MySQL 脚本 | gorm MySQL 会生成 |
+|---|---|---|---|
+| `int64` | `integer` | `bigint` | `bigint` |
+| `string size:64` | `text` | `varchar(64)` | `varchar(64)` |
+| `string type:text` | `text` | `longtext` | `longtext` |
+| `bool` | `numeric` | `boolean` | `boolean` |
+| `*time.Time` | `datetime` | `datetime(3)` | `datetime(3)` |
+| `[]byte type:longblob` | `blob` | `longblob` | `longblob` |
+
+**这套检查当场抓出三处真实漂移**(索引缺失 + 两处索引列序反了),都已修(第 4 节)。
+
+## 6. `migrations/README.md` 的方言说明
+
+按 Supervisor 的口径(「CI 落地后按 CI 结论修订 migrations/README 的方言说明,
+脚本分方言的话这份说明必须与实际目录结构一致」),README 已改写为:
+两目录结构、运行器按连接方言取目录、三条方言差异(MySQL 无 `CREATE INDEX IF
+NOT EXISTS`、无事务性 DDL、反斜杠转义)、一条新规则(一次 schema 变更要同时落
+两个目录,由漂移检查看着)、冻结规则里补记 001 的两次原位修订。
+
+## 7. CI 的形状与验收对照
+
+`.github/workflows/ci.yml`,触发 `push` + `pull_request`,Go 版本走
+`go-version-file: go.mod`。
+
+**job `sqlite`**:build → vet → `go test ./...` → `-migrate` 连跑两次(第一次必须
+`applied [1 2 3 4 5 6 7]`,第二次必须 `nothing to apply`)→ 真机闭环两遍:
+①`go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase`(真 HTTP
+真库)②`.github/ci/chain.sh`(出厂二进制 + curl)→ 摘要落 artifact。
+
+**job `mysql`**:`mysql:8` service container(端口用
+`${{ job.services.mysql.ports[3306] }}`),除上面全部步骤外多三步:
+①迁移在 MySQL 上真跑(同样两次、同样两个断言);②**只走 MySQL 的真实读写断言**
+`TestTheMySQLStoreRoundTripsTheHardCases`;③两个活库的 schema 对比
+(`TestTheLiveDatabasesHoldTheSameSchema`)与服务自建 schema 对比脚本 schema
+(`TestTheMySQLSchemaOfTheServiceMatchesTheScripts`)。
+
+**job `compare`**:下两个 job 的摘要,`diff -u`。摘要字段即卡面要求的
+「终态 / 版本 / 事件数」,另带验收判定数、产出数、关口结论:
+
+```
+status=done
+version=6
+events=claim,start,submit,approve
+acceptanceResults=2
+outputs=1
+review=approved
+```
+
+卡面验收对照:
+
+| 卡面验收 | 落点 | 状态 |
+|---|---|---|
+| 真实 push 跑绿并给链接 | 三个 job 的 Actions 链接 | **待跑**(推送后回填) |
+| MySQL 迁移真跑,落地 schema 与 SQLite 侧可比 | mysql job 的迁移两步 + `TestTheLiveDatabasesHoldTheSameSchema` | 待跑 |
+| 全链断言在两侧都过 | 两个 job 的 E2E + chain.sh | SQLite 侧本地已过;MySQL 侧待跑 |
+| 两侧产物可比(终态/版本/事件数) | `compare` job 的 `diff -u` | 待跑 |
+| workflow 文件里没有真实凭据 | 容器口令是随 job 消亡的一次性值,运行时 `openssl rand` 生成密钥环;`::add-mask::` 遮蔽 | 符合 |
+
+## 8. 本地已验 / 未验(边界说清)
+
+**本地已验(SQLite,真机)**:
+
+- `go build ./... && go vet ./... && go test ./...` 全绿(15 个包 ok)。
+- 迁移幂等:第一次 `applied [1 2 3 4 5 6 7]`,第二次 `nothing to apply`。
+- 真机闭环(两种驱动):
+  - `internal/httpapi/chain_e2e_test.go`:`PASS`,摘要
+    `status=done version=6 events=claim,start,submit,approve acceptanceResults=2 outputs=1 review=approved`;
+    链中含一条**权限断言**:agent 带 token 打人工关口 → 403。
+  - `.github/ci/chain.sh`(出厂二进制 + curl):`the binary served the chain:
+    status=done version=6 events=claim,start,submit,approve`;
+    含同一权限断言(token 打关口 → 403)与关口人审。
+- 静态漂移检查三层全绿(方言↔方言、脚本↔服务自建、种子↔种子)。
+
+**本地未验(只能在 CI 验)**:
+
+- **本机没有 Docker/Podman/MySQL/MySQL 客户端**(`docker`/`podman`/`mysql`/`mysqld`
+  均不在 PATH),所以 **MySQL 那 7 个脚本在本机从未执行过一次**。CI 是它们的
+  首次执行。风险已在开工时向监督报明。
+- 因此以下四件事的**真值在 CI**,不在本包:
+  ①MySQL 脚本能否在 MySQL 8 上跑通(语法、类型、索引);
+  ②两个活库的 schema 是否真的可比;
+  ③服务自建 schema 与脚本 schema 是否一致;
+  ④MySQL 上的全链断言(版本号、事件序列、关口判定)是否与 SQLite 侧逐字相同。
+
+**纪律**:CI 红就是红,报监督;不为让 CI 绿而改业务逻辑,不跳过 MySQL job,不改
+脚本凑绿。MySQL 脚本若在 CI 报错,按错误原文改脚本或改模型,并在证据包补记。
+
+## 9. 复现命令
+
+```bash
+# 三绿
+go build ./... && go vet ./... && go test ./...
+
+# 迁移幂等(本地 SQLite)
+go run ./cmd/looplite -migrate -db /tmp/chain.db   # applied [1 2 3 4 5 6 7]
+go run ./cmd/looplite -migrate -db /tmp/chain.db   # nothing to apply
+
+# 真机闭环(需要一次性密钥环与一个已迁移的库)
+export LOOPLITE_CREDENTIAL_KEYS="test:$(printf 'looplite-test-credential-key-v32' | base64 -w0)"
+export LOOPLITE_E2E_DSN=/tmp/chain.db
+export LOOPLITE_E2E_SUMMARY=/tmp/summary.txt
+go test ./internal/httpapi/ -run TestTheBusinessChainOnARealDatabase -v
+
+# 出厂二进制跑同一条链
+go build -o /tmp/looplite ./cmd/looplite
+LOOPLITE_DB_DSN=/tmp/chain.db bash .github/ci/chain.sh /tmp/looplite
+
+# 两个活库的 schema 对比(CI 里跑,需要两个 DSN)
+LOOPLITE_PARITY_SQLITE_DSN=... LOOPLITE_PARITY_MYSQL_DSN=... \
+  go test ./migrations/ -run TestTheLiveDatabasesHoldTheSameSchema -v
+```
+
+## 10. 遗留
+
+1. **MySQL 首次执行未发生**:CI 首跑之前,MySQL 脚本的正确性只有静态论证,没有
+   运行时证据。这一条已在本包第 8 节写明,不宣称已验证。
+2. **CI 首跑可能红**:若红,按错误原文处置(优先改脚本/模型的对齐,不动业务逻辑),
+   并在 A4/A-CI 证据包补记;不在本包预先宣称绿。
+3. **MySQL 语义差异仍有未覆盖项**:例如 `INSERT ... ON DUPLICATE KEY UPDATE`
+   的 no-op 写法与 SQLite `INSERT OR IGNORE` 在**多行 VALUES** 下的行为差
+   (静态检查只比行元组,不比冲突时的副作用)。目前种子脚本的键不会与已有行冲突
+   (种子只写新表),风险可接受;若将来种子改成可覆盖已有行,这条要重测。
+4. **`schema_migrations` 表不在 schema 对比范围内**:它是运行器的账本,不是平台
+   schema 的一部分,对比时两边都排除(已在代码里写明理由)。
+5. **LLM 真端点仍等 Owner**:与本卡无关,下一张卡。

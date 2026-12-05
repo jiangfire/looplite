@@ -6,6 +6,12 @@
 // database has not seen yet, in numeric order, and writes down every one it
 // applied. It never writes rows of its own and it never runs on the start-up
 // path of the service: the operator asks for it.
+//
+// The scripts come in two dialects, because SQLite and MySQL do not share a
+// dialect of DDL: a self-incrementing primary key and a named index are
+// spelled differently, and no statement spelling serves both. Each dialect
+// has its own directory (sqlite/ and mysql/), the runner picks the one the
+// database speaks, and a parity test keeps the two in step.
 package migrations
 
 import (
@@ -20,8 +26,16 @@ import (
 	"gorm.io/gorm"
 )
 
-//go:embed *.sql
+//go:embed sqlite/*.sql mysql/*.sql
 var scripts embed.FS
+
+// Dialects are the database dialects the platform ships scripts for. The name
+// of a dialect is the name of its directory and the name gorm gives the
+// dialect.
+const (
+	DialectSQLite = "sqlite"
+	DialectMySQL  = "mysql"
+)
 
 // trackingTable holds the scripts that were applied already. It is the
 // bookkeeping of the runner, not a part of the schema of the platform.
@@ -37,11 +51,18 @@ type Script struct {
 	SQL string
 }
 
-// Scripts returns the scripts of this directory, ordered by version.
-func Scripts() ([]Script, error) {
-	entries, err := fs.ReadDir(scripts, ".")
+// Scripts returns the scripts of a dialect, ordered by version.
+//
+// The dialect names a directory of this package: the SQLite scripts and the
+// MySQL scripts hold the same schema in the syntax of their database.
+func Scripts(dialect string) ([]Script, error) {
+	dialect = strings.TrimSpace(dialect)
+	if dialect == "" {
+		return nil, fmt.Errorf("migration dialect is required")
+	}
+	entries, err := fs.ReadDir(scripts, dialect)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("migration dialect %q: %w", dialect, err)
 	}
 	list := make([]Script, 0, len(entries))
 	for _, entry := range entries {
@@ -52,7 +73,7 @@ func Scripts() ([]Script, error) {
 		if err != nil {
 			return nil, err
 		}
-		body, err := scripts.ReadFile(entry.Name())
+		body, err := scripts.ReadFile(dialect + "/" + entry.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -82,11 +103,12 @@ func parseName(file string) (int, string, error) {
 // Apply applies the scripts the database has not seen yet and returns the
 // versions it applied.
 //
+// The scripts it applies are the ones of the dialect the database speaks.
 // Running it again applies nothing: the scripts are written so that they may
 // run against a database that has them already, and every applied version is
 // written down in the tracking table.
 func Apply(db *gorm.DB) ([]int, error) {
-	list, err := Scripts()
+	list, err := Scripts(db.Dialector.Name())
 	if err != nil {
 		return nil, err
 	}

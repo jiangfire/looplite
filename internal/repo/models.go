@@ -57,7 +57,7 @@ func (apiTokenRow) TableName() string { return "api_tokens" }
 // are read on their own and not only together with the order.
 type workOrderRow struct {
 	ID                  string     `gorm:"column:id;primaryKey;size:64"`
-	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project;size:64"`
+	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project,priority:1;size:64"`
 	Number              int        `gorm:"column:number;index:idx_work_orders_number"`
 	Title               string     `gorm:"column:title;size:255"`
 	Requirement         string     `gorm:"column:requirement;type:text"`
@@ -275,9 +275,9 @@ func (scheduleRuleRow) TableName() string { return "schedule_rules" }
 type workOrderPreviewRow struct {
 	ID              string     `gorm:"column:id;primaryKey;size:64"`
 	WorkOrderID     string     `gorm:"column:work_order_id;uniqueIndex:uq_work_order_previews_order;size:64"`
-	ProjectID       string     `gorm:"column:project_id;index:idx_work_order_previews_project;size:64"`
+	ProjectID       string     `gorm:"column:project_id;index:idx_work_order_previews_project,priority:1;size:64"`
 	Kind            string     `gorm:"column:kind;size:32"`
-	Status          string     `gorm:"column:status;index:idx_work_order_previews_status_expiry;size:32"`
+	Status          string     `gorm:"column:status;index:idx_work_order_previews_status_expiry,priority:1;size:32"`
 	SourcePath      string     `gorm:"column:source_path;size:1024"`
 	StorageKey      string     `gorm:"column:storage_key;size:1024"`
 	ContentSHA256   string     `gorm:"column:content_sha256;size:64"`

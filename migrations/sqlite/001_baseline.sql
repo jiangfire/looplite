@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS `schedule_rules` (
   `created_at` datetime,
   `updated_at` datetime
 );
+CREATE INDEX IF NOT EXISTS `idx_schedule_rules_due` ON `schedule_rules`(`next_run`);
 
 CREATE TABLE IF NOT EXISTS `work_order_previews` (
   `id` text PRIMARY KEY,
