@@ -18,8 +18,9 @@
 | A2 定时生成 | `e951eb7` — `feat(A2): 定时生成工单(D19)——存储态 next_run + 到点触发 + 30s ticker`(12 files,+429/−55) |
 | A2 前端重做 | `0f06fa7` — `feat(A2): 前端重做(D8)——工单板/需求池/资源仓库/人工关口 + API 令牌页`(9 files,+1340/−73) |
 | A2 零消费方清除 | `5b94a8c` — `chore(A2): 零消费方清除——handover/sd_notify 与 authsession 四原语`(6 files,+19/−568) |
-| 证据包提交 | 本文件随证据包提交(含 todo.md/plan.md 的 A2 卡勾选、plan.md D3 部署形态句、cli.go 一处注释措辞),hash 以 `git log` 为准 |
-| 推送 | 证据包提交后一次普通 push(快进,非强推);origin tip 推送后补记于本节末(A1 的 `3b4bf13` 模式) |
+| 证据包提交 | `2a17486` — `docs(A2): 证据包 + A2 卡勾选 + plan.md D3 部署形态句 + cli.go 注释措辞` |
+| 推送 | **已推送**:`18eccd1..2a17486` 一次普通 push(快进,非强推,SSH);A4 仍独占历史重写与强推 |
+| origin tip(推送后) | `2a174860ee7011fac08fc9425a52595d93f4119d`,与本地 `main` 一致(经 `git ls-remote`(SSH) 实测;HTTPS fetch 路径当时被网络重置,不影响 push 结果) |
 | A2 diff 规模 | `3b4bf13..5b94a8c`(7 个提交):63 files changed,+7671/−1130 |
 | 自有 commit 总数 | 29(测量于 `5b94a8c`:`git rev-list --count 07bab9c..HEAD`) |
 | 与导入点总 diff | `07bab9c..5b94a8c`:3114 files changed,+18338/−766872 |
