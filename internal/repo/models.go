@@ -8,6 +8,12 @@ import "time"
 //
 // Time fields are deliberately named Created/Updated (not CreatedAt/UpdatedAt)
 // so gorm never auto-fills them; every writer sets them explicitly.
+//
+// A payload column is a longtext. MySQL's text holds 64 KB and SQLite holds
+// no limit at all, so a payload that one database accepts and the other
+// refuses is a difference of meaning, not of storage. The scripts under
+// migrations/ declare the same type, and the parity test holds the two
+// declarations to each other.
 
 type userRow struct {
 	ID           int64      `gorm:"column:id;primaryKey;autoIncrement"`
@@ -30,7 +36,7 @@ func (userRow) TableName() string { return "users" }
 // out the credentials themselves.
 type localAccountRow struct {
 	UserID           int64      `gorm:"column:user_id;primaryKey;autoIncrement:false"`
-	CredentialSealed string     `gorm:"column:credential_sealed;type:text"`
+	CredentialSealed string     `gorm:"column:credential_sealed;type:longtext"`
 	Created          *time.Time `gorm:"column:created_at"`
 	Updated          *time.Time `gorm:"column:updated_at"`
 }
@@ -43,7 +49,7 @@ type apiTokenRow struct {
 	Name        string     `gorm:"column:name;size:128"`
 	Prefix      string     `gorm:"column:prefix;size:24"`
 	TokenHash   string     `gorm:"column:token_hash;uniqueIndex:uq_api_tokens_hash;size:64"`
-	SealedToken string     `gorm:"column:sealed_token;type:text"`
+	SealedToken string     `gorm:"column:sealed_token;type:longtext"`
 	LastUsedAt  *time.Time `gorm:"column:last_used_at"`
 	ExpiresAt   *time.Time `gorm:"column:expires_at"`
 	Created     time.Time  `gorm:"column:created_at"`
@@ -60,11 +66,11 @@ type workOrderRow struct {
 	ProjectID           string     `gorm:"column:project_id;index:idx_work_orders_project,priority:1;size:64"`
 	Number              int        `gorm:"column:number;index:idx_work_orders_number"`
 	Title               string     `gorm:"column:title;size:255"`
-	Requirement         string     `gorm:"column:requirement;type:text"`
+	Requirement         string     `gorm:"column:requirement;type:longtext"`
 	IssueID             string     `gorm:"column:issue_id;size:64"`
 	ParentIssueID       string     `gorm:"column:parent_issue_id;size:64"`
 	SourceWorkOrderID   string     `gorm:"column:source_work_order_id;size:64"`
-	RelatedWorkOrderIDs string     `gorm:"column:related_work_order_ids;type:text"`
+	RelatedWorkOrderIDs string     `gorm:"column:related_work_order_ids;type:longtext"`
 	FlowTemplateID      string     `gorm:"column:flow_template_id;index:idx_work_orders_template;size:64"`
 	FlowTemplateVersion int        `gorm:"column:flow_template_version"`
 	FlowNodeID          string     `gorm:"column:flow_node_id;size:64"`
@@ -83,7 +89,7 @@ type workOrderAcceptanceRow struct {
 	WorkOrderID string `gorm:"column:work_order_id;primaryKey;size:64"`
 	ID          string `gorm:"column:id;primaryKey;size:64"`
 	Title       string `gorm:"column:title;size:255"`
-	Detail      string `gorm:"column:detail;type:text"`
+	Detail      string `gorm:"column:detail;type:longtext"`
 	Required    bool   `gorm:"column:required"`
 	Position    int    `gorm:"column:position"`
 }
@@ -116,7 +122,7 @@ type workOrderReviewRow struct {
 	WorkOrderID string     `gorm:"column:work_order_id;primaryKey;size:64"`
 	Decision    string     `gorm:"column:decision;size:32"`
 	Reviewer    string     `gorm:"column:reviewer;size:64"`
-	Note        string     `gorm:"column:note;type:text"`
+	Note        string     `gorm:"column:note;type:longtext"`
 	ReviewedAt  *time.Time `gorm:"column:reviewed_at"`
 }
 
@@ -130,13 +136,13 @@ type workOrderNodeSnapshotRow struct {
 	NodeID            string     `gorm:"column:node_id;size:64"`
 	Name              string     `gorm:"column:name;size:255"`
 	Type              string     `gorm:"column:type;size:32"`
-	RolePrompt        string     `gorm:"column:role_prompt;type:text"`
-	NodePrompt        string     `gorm:"column:node_prompt;type:text"`
-	TaskPrompt        string     `gorm:"column:task_prompt;type:text"`
-	Acceptance        string     `gorm:"column:acceptance;type:text"`
-	Gates             string     `gorm:"column:gates;type:text"`
-	RequiredResources string     `gorm:"column:required_resources;type:text"`
-	RemainingGates    string     `gorm:"column:remaining_gates;type:text"`
+	RolePrompt        string     `gorm:"column:role_prompt;type:longtext"`
+	NodePrompt        string     `gorm:"column:node_prompt;type:longtext"`
+	TaskPrompt        string     `gorm:"column:task_prompt;type:longtext"`
+	Acceptance        string     `gorm:"column:acceptance;type:longtext"`
+	Gates             string     `gorm:"column:gates;type:longtext"`
+	RequiredResources string     `gorm:"column:required_resources;type:longtext"`
+	RemainingGates    string     `gorm:"column:remaining_gates;type:longtext"`
 	Created           *time.Time `gorm:"column:created_at"`
 }
 
@@ -151,7 +157,7 @@ type flowTemplateVersionRow struct {
 	Version     int        `gorm:"column:version;primaryKey"`
 	Name        string     `gorm:"column:name;size:255"`
 	Current     bool       `gorm:"column:current;index:idx_flow_template_versions_current"`
-	Payload     string     `gorm:"column:payload;type:text"`
+	Payload     string     `gorm:"column:payload;type:longtext"`
 	PublishedBy string     `gorm:"column:published_by;size:64"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
@@ -167,8 +173,8 @@ type resourceVersionRow struct {
 	ResourceID  string     `gorm:"column:resource_id;primaryKey;size:64"`
 	Version     int        `gorm:"column:version;primaryKey"`
 	Current     bool       `gorm:"column:current;index:idx_resource_versions_current"`
-	Content     string     `gorm:"column:content;type:text"`
-	ProbeResult string     `gorm:"column:probe_result;type:text"`
+	Content     string     `gorm:"column:content;type:longtext"`
+	ProbeResult string     `gorm:"column:probe_result;type:longtext"`
 	PublishedBy string     `gorm:"column:published_by;size:64"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
@@ -182,8 +188,8 @@ type workOrderCommentRow struct {
 	WorkOrderID string     `gorm:"column:work_order_id;index:idx_work_order_comments_order;size:64"`
 	Author      string     `gorm:"column:author;size:64"`
 	AuthorKind  string     `gorm:"column:author_kind;size:16"`
-	Body        string     `gorm:"column:body;type:text"`
-	Mentions    string     `gorm:"column:mentions;type:text"`
+	Body        string     `gorm:"column:body;type:longtext"`
+	Mentions    string     `gorm:"column:mentions;type:longtext"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
 
@@ -198,7 +204,7 @@ type workOrderEventRow struct {
 	Type        string     `gorm:"column:type;size:32"`
 	Actor       string     `gorm:"column:actor;size:64"`
 	NodeID      string     `gorm:"column:node_id;size:64"`
-	Detail      string     `gorm:"column:detail;type:text"`
+	Detail      string     `gorm:"column:detail;type:longtext"`
 	Created     *time.Time `gorm:"column:created_at"`
 }
 
@@ -212,7 +218,7 @@ type workOrderAcceptanceResultRow struct {
 	AcceptanceID string     `gorm:"column:acceptance_id;primaryKey;size:64"`
 	Judge        string     `gorm:"column:judge;primaryKey;size:16"`
 	Verdict      string     `gorm:"column:verdict;size:16"`
-	Note         string     `gorm:"column:note;type:text"`
+	Note         string     `gorm:"column:note;type:longtext"`
 	JudgedAt     *time.Time `gorm:"column:judged_at"`
 }
 
@@ -236,17 +242,17 @@ type workflowTemplateProposalRow struct {
 	TemplateID      string     `gorm:"column:template_id;index:idx_workflow_template_proposals_template;size:64"`
 	BaseVersion     int        `gorm:"column:base_version"`
 	ProposedVersion int        `gorm:"column:proposed_version"`
-	Instruction     string     `gorm:"column:instruction;type:text"`
-	NewDefinition   []byte     `gorm:"column:new_definition;type:text"`
-	Baseline        []byte     `gorm:"column:baseline;type:text"`
-	Risk            []byte     `gorm:"column:risk;type:text"`
-	Evaluation      []byte     `gorm:"column:evaluation;type:text"`
+	Instruction     string     `gorm:"column:instruction;type:longtext"`
+	NewDefinition   []byte     `gorm:"column:new_definition;type:longtext"`
+	Baseline        []byte     `gorm:"column:baseline;type:longtext"`
+	Risk            []byte     `gorm:"column:risk;type:longtext"`
+	Evaluation      []byte     `gorm:"column:evaluation;type:longtext"`
 	Status          string     `gorm:"column:status;index:idx_workflow_template_proposals_status;size:24"`
 	StatusReason    string     `gorm:"column:status_reason;size:64"`
 	ProposedBy      string     `gorm:"column:proposed_by;size:64"`
 	DecidedBy       string     `gorm:"column:decided_by;size:64"`
-	DecisionNote    string     `gorm:"column:decision_note;type:text"`
-	Rollback        []byte     `gorm:"column:rollback;type:text"`
+	DecisionNote    string     `gorm:"column:decision_note;type:longtext"`
+	Rollback        []byte     `gorm:"column:rollback;type:longtext"`
 	DecidedAt       *time.Time `gorm:"column:decided_at"`
 	ObservedUntil   *time.Time `gorm:"column:observed_until"`
 	Created         *time.Time `gorm:"column:created_at"`
@@ -263,8 +269,8 @@ type scheduleRuleRow struct {
 	ProjectID      string     `gorm:"column:project_id;size:64"`
 	FlowTemplateID string     `gorm:"column:flow_template_id;size:64"`
 	Title          string     `gorm:"column:title;size:255"`
-	Requirement    string     `gorm:"column:requirement;type:text"`
-	Acceptance     []byte     `gorm:"column:acceptance;type:text"`
+	Requirement    string     `gorm:"column:requirement;type:longtext"`
+	Acceptance     []byte     `gorm:"column:acceptance;type:longtext"`
 	NextRun        *time.Time `gorm:"column:next_run;index:idx_schedule_rules_due"`
 	Created        *time.Time `gorm:"column:created_at"`
 	Updated        *time.Time `gorm:"column:updated_at"`
@@ -287,7 +293,7 @@ type workOrderPreviewRow struct {
 	EntryFile       string     `gorm:"column:entry_file;size:512"`
 	SPAFallback     bool       `gorm:"column:spa_fallback"`
 	BackendURL      string     `gorm:"column:backend_url;size:1024"`
-	ErrorText       string     `gorm:"column:error_text;type:text"`
+	ErrorText       string     `gorm:"column:error_text;type:longtext"`
 	UploadTokenHash string     `gorm:"column:upload_token_hash;size:64"`
 	UploadMaxBytes  int64      `gorm:"column:upload_max_bytes"`
 	UploadExpiresAt *time.Time `gorm:"column:upload_expires_at"`
