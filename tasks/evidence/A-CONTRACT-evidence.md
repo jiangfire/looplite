@@ -285,7 +285,12 @@ CI workflow 的其它部分一个字没动。
 
 - 步骤二提交 `88eefac` 的 CI run **47597809755** 三 job 全绿
   （sqlite ✓ / mysql ✓ / compare ✓）。
-- 步骤三提交（回归门 + CI 那一步）见本节末的回填。
+- 步骤三提交 `216de2d`（回归门 + CI 那一步）的 CI run **47598291143**
+  三 job 全绿；mysql job 里那一步是 **RUN + PASS**（不是 SKIP）：
+  `--- PASS: TestTheIDLimitsAreTheSameOnBothDatabases (0.07s)`。
+- 补两条裁决的提交 `72b1080`（dialect-notes 的指针 + 证据包 §2.7）的 CI run
+  **47598716239** 三 job 全绿；同一步 **RUN + PASS**
+  （`--- PASS: TestTheIDLimitsAreTheSameOnBothDatabases (0.06s)`）。
 
 > 版本口径同上：本卡的实测 MySQL 是 **8.0.43**，**与 8.0.43 实证一致**；
 > CI 的 `mysql:8` 是**浮动标签**，确切版本可能更高（8.4 系），本包不替它
