@@ -15,6 +15,12 @@
 `tasks/evidence/a4/walkseed` 建，驱动脚本 `shape.sh` 打的是**真 HTTP**
 （真二进制、真登录、真 token、真状态机链）。
 
+**现场**（本卡自己的驱动脚本与抓下来的报文都在这里，未进仓库）：
+`C:\Users\yimo\AppData\Roaming\orca\chat-scratch\9c7a656efa19b630d294acca38a9ae87\a-contract\`
+——`shape.sh`（步骤一的驱动）、`shape2.sh`（步骤二的驱动）、`env.sh`
+（本次运行的一次性密钥：不是任何凭据）、`answers*/`（两库各自抓下来的
+原始报文，一个文件一个请求）。
+
 **同一个请求**：65 字符的 acceptance id（比 MySQL 列宽 64 多 1）。
 
 | 步骤 | SQLite | MySQL 8.0.43 |
