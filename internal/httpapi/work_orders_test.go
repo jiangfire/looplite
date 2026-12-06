@@ -140,9 +140,19 @@ func seedFlow(t *testing.T, store *repo.Store) domain.WorkflowDefinition {
 	return published
 }
 
+// seedProject opens a project in the registry (A5): a new work order can
+// only reference a project that exists.
+func seedProject(t *testing.T, store *repo.Store, id string) {
+	t.Helper()
+	if err := store.PutProject(domain.Project{ID: id, Name: "Project " + id}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAgentLoopOverHTTP(t *testing.T) {
 	router, store := newTestRouter(t)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 	agent := agentClient(t, router, store, "bot")
 	other := agentClient(t, router, store, "other-bot")
 	template := seedFlow(t, store)
@@ -384,6 +394,7 @@ func TestHumanOnlyRoutesRefuseTokens(t *testing.T) {
 	}
 	// A human edit of the requirement side is refused for a token as well.
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 	_, answer := human.do(http.MethodPost, "/api/work-orders", map[string]any{
 		"projectId": "p1", "title": "t",
 	})

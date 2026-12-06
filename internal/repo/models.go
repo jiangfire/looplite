@@ -260,6 +260,19 @@ type workflowTemplateProposalRow struct {
 
 func (workflowTemplateProposalRow) TableName() string { return "workflow_template_proposals" }
 
+// projectRow is one project: the delivery unit a work order belongs to
+// (A5). The id is chosen by the platform admin who opens the project and
+// never changes; the name is the human-readable label.
+type projectRow struct {
+	ID          string     `gorm:"column:id;primaryKey;size:128"`
+	Name        string     `gorm:"column:name;size:255"`
+	Description string     `gorm:"column:description;type:longtext"`
+	Created     *time.Time `gorm:"column:created_at"`
+	Updated     *time.Time `gorm:"column:updated_at"`
+}
+
+func (projectRow) TableName() string { return "projects" }
+
 // scheduleRuleRow holds a rule that generates work orders on a schedule.
 type scheduleRuleRow struct {
 	ID             string     `gorm:"column:id;primaryKey;size:64"`
@@ -348,6 +361,7 @@ func allModels() []any {
 		flowTemplateVersionRow{},
 		workflowTemplateProposalRow{},
 		resourceVersionRow{},
+		projectRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

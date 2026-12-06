@@ -35,6 +35,7 @@
   const ICONS = {
     board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7.5" rx="1.4"/>',
     pool: '<path d="M4 13.5h4l1.6 2.5h4.8L16 13.5h4"/><path d="M5.2 5.5h13.6L20 13.5v3.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.4z"/>',
+    projects: '<path d="M3.5 7a2 2 0 0 1 2-2h4.2l1.8 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 9.8h17"/>',
     resources: '<path d="M12 3.8 20 8l-8 4.2L4 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
     gate: '<path d="M12 3.6 19 6v5.4c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/>',
     tokens: '<circle cx="8" cy="14.5" r="3.6"/><path d="M11 11.5 20 3m-3.5 3.5 2.6 2.6M14 9l2.4 2.4"/>',
@@ -115,6 +116,7 @@
   const NAV = [
     ['board', '工单板', 'board'],
     ['pool', '需求池', 'pool'],
+    ['projects', '项目', 'projects'],
     ['resources', '资源仓库', 'resources'],
     ['flow', '模板优化', 'refresh'],
     ['gate', '人工关口', 'gate'],
@@ -145,6 +147,7 @@
     const routes = {
       board: () => viewBoard(),
       pool: () => viewPool(),
+      projects: () => viewProjects(),
       orders: () => viewOrder(parts[1]),
       resources: () => parts[1] ? viewResource(parts[1], parts[2]) : viewResources(),
       flow: () => viewFlow(),
@@ -223,11 +226,13 @@
 
   async function viewPool() {
     document.title = '需求池 · LoopLite';
-    const [{ orders }, templateAnswer] = await Promise.all([
+    const [{ orders }, templateAnswer, projectAnswer] = await Promise.all([
       api('GET', '/api/work-orders?status=open'),
       api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+      api('GET', '/api/projects').catch(() => ({ projects: [] })),
     ]);
     const templates = templateAnswer.flowTemplates || [];
+    const projects = projectAnswer.projects || [];
     view.innerHTML = `<div class="view">
       ${pageHead('需求池', '待认领的工单。新建一条，或等定时规则到点生成。',
         `<button class="btn primary" id="poolNew">${icon('plus', 15)} 新建工单</button>`)}
@@ -236,7 +241,8 @@
         <div class="panel-body">
           <form id="poolForm">
             <div class="form-grid">
-              <div class="field"><label for="fProject">项目 ID</label><input class="input" id="fProject" required maxlength="64"></div>
+              <div class="field"><label for="fProject">项目</label><select class="input" id="fProject" required></select>
+              <div class="hint">工单归属到注册表里的一个项目；没有就先去「项目」页开一个。</div></div>
               <div class="field"><label for="fTitle">标题</label><input class="input" id="fTitle" required maxlength="255"></div>
             </div>
             <div class="field"><label for="fRequirement">需求描述</label><textarea class="input" id="fRequirement"></textarea></div>
@@ -270,6 +276,21 @@
       const manual = (tpl.nodes || []).some(node => node.hasManualGate);
       option.textContent = `${tpl.name || tpl.id} · v${tpl.version}${manual ? ' · 有人工关口' : ''}`;
       templateSelect.appendChild(option);
+    }
+
+    const projectSelect = document.getElementById('fProject');
+    if (!projects.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = '注册表还没有项目——先去「项目」页开一个';
+      projectSelect.appendChild(option);
+    } else {
+      for (const project of projects) {
+        const option = document.createElement('option');
+        option.value = project.id;
+        option.textContent = `${project.name}（${project.id}）`;
+        projectSelect.appendChild(option);
+      }
     }
 
     const panel = document.getElementById('poolFormPanel');
@@ -314,6 +335,72 @@
         errorLine.textContent = err.message;
       }
     });
+  }
+
+  // ---------- 项目 ----------
+
+  async function viewProjects() {
+    document.title = '项目 · LoopLite';
+    const { projects } = await api('GET', '/api/projects');
+    const admin = !!(me && me.isPlatformAdmin);
+    const rows = projects.length ? projects.map(project => `<div class="row" data-project="${esc(project.id)}">
+      <span class="title">${esc(project.name)}</span>
+      <span class="meta mono">${esc(project.id)}</span>
+      <span class="meta hide-narrow">${esc(project.description || '—')}</span>
+      <span class="meta">${fmtTime(project.createdAt)}</span>
+      ${admin ? `<button class="btn sm" data-rename="${esc(project.id)}" data-name="${esc(project.name)}">改名</button>` : ''}
+    </div>`).join('') :
+      `<div class="empty"><div class="big">注册表还没有项目</div>${admin ? '点右上角「开项目」建第一个。' : '等平台管理员来开第一个。'}</div>`;
+    view.innerHTML = `<div class="view">
+      ${pageHead('项目', '工单归属的交付单元；建工单时从这里选一个。', admin ? `<button class="btn primary" id="projectNew">${icon('plus', 15)} 开项目</button>` : '')}
+      <div class="panel" id="projectFormPanel" hidden>
+        <div class="panel-head">开项目<span class="hint">项目 ID 定下后不再改，工单按它归属</span></div>
+        <div class="panel-body">
+          <form id="projectForm">
+            <div class="form-grid">
+              <div class="field"><label for="pId">项目 ID</label><input class="input" id="pId" required maxlength="128" placeholder="如 demo"></div>
+              <div class="field"><label for="pName">名称</label><input class="input" id="pName" required maxlength="255"></div>
+            </div>
+            <div class="field"><label for="pDesc">说明（可选）</label><input class="input" id="pDesc"></div>
+            <p class="form-error" id="projectError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="projectCancel">取消</button>
+              <button class="btn primary" type="submit">开项目</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="panel rows">${rows}</div>
+    </div>`;
+    if (!admin) return;
+    const panel = document.getElementById('projectFormPanel');
+    document.getElementById('projectNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('projectCancel').addEventListener('click', () => { panel.hidden = true; });
+    document.getElementById('projectForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('projectError');
+      errorLine.textContent = '';
+      try {
+        await api('POST', '/api/projects', {
+          id: document.getElementById('pId').value.trim(),
+          name: document.getElementById('pName').value.trim(),
+          description: document.getElementById('pDesc').value.trim(),
+        });
+        viewProjects().catch(showError);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+    view.querySelectorAll('[data-rename]').forEach(button => button.addEventListener('click', () => {
+      const id = button.dataset.rename;
+      const name = window.prompt(`改项目「${id}」的名称`, button.dataset.name);
+      if (name === null) return;
+      const trimmed = name.trim();
+      if (!trimmed) { showError(new Error('项目名不能为空')); return; }
+      api('PATCH', `/api/projects/${encodeURIComponent(id)}`, { name: trimmed })
+        .then(() => viewProjects().catch(showError))
+        .catch(showError);
+    }));
   }
 
   // ---------- 工单详情 ----------

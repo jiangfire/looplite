@@ -252,6 +252,10 @@ func TestScheduleRuleParsesItsExpressionBeforeStoring(t *testing.T) {
 		ID: "daily", Name: "daily build", Cron: "0 9 * * *", Enabled: true,
 		ProjectID: "p1", Title: "daily build", Requirement: "build the project",
 	}
+	// An enabled rule can only reference a project that exists (A5).
+	if err := store.PutProject(domain.Project{ID: "p1", Name: "Project p1"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.PutScheduleRule(rule); err != nil {
 		t.Fatal(err)
 	}

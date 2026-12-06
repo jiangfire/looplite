@@ -142,6 +142,9 @@ func TestTheSelfOptimizationChainOnARealDatabase(t *testing.T) {
 	}
 	store := openChainStore(t, dsn)
 	createAccount(t, store, chainLogin, chainPassword)
+	if err := store.PutProject(domain.Project{ID: "selfopt", Name: "self-optimization"}); err != nil {
+		t.Fatal(err)
+	}
 	templateID := fmt.Sprintf("selfopt-%d", time.Now().UTC().UnixNano())
 	published := selfoptFlow(t, store, templateID)
 	base := published.Version

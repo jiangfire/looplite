@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"looplite/internal/domain"
 )
 
 const (
@@ -56,6 +58,12 @@ func limitsOnDatabase(t *testing.T, dsn string) string {
 	t.Helper()
 	store := openChainStore(t, dsn)
 	createAccount(t, store, limitsLogin, limitsPassword)
+	// The projects the orders of this walk reference must exist (A5).
+	for _, id := range []string{"limits", strings.Repeat("a", 128)} {
+		if err := store.PutProject(domain.Project{ID: id, Name: "Project " + id}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	server := httptestServer(t, store)
 	browser := newBrowserClient(t)
 

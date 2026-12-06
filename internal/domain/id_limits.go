@@ -26,13 +26,14 @@ const (
 	// work_order_resources.resource_id.
 	ResourceIDWidth = 128
 	// ProjectIDWidth bounds the project a work order belongs to. It is the
-	// width of work_orders.project_id.
+	// width of work_orders.project_id and of projects.id (A5).
 	ProjectIDWidth = 128
 	// TitleWidth bounds a title a caller or a template author writes: the
 	// title of a work order, of an acceptance condition, of a flow
-	// template and of one of its nodes. It is the width of
-	// work_orders.title, work_order_acceptance.title,
-	// flow_template_versions.name and work_order_node_snapshots.name.
+	// template and of one of its nodes, and the name of a project. It is
+	// the width of work_orders.title, work_order_acceptance.title,
+	// flow_template_versions.name, work_order_node_snapshots.name and
+	// projects.name.
 	TitleWidth = 255
 	// OutputKindWidth bounds the kind of a delivered artifact a caller
 	// files. It is the width of work_order_outputs.kind.

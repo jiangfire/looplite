@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"looplite/internal/apperr"
+	"looplite/internal/domain"
 
 	"github.com/gin-gonic/gin"
 )
@@ -51,6 +52,32 @@ func (s *Server) requireHuman(c *gin.Context) {
 	}
 	if !who.Human {
 		fail(c, apperr.New(apperr.Forbidden, "this route answers to a browser session, not a token"))
+		c.Abort()
+		return
+	}
+	c.Set(callerContextKey, who)
+	c.Next()
+}
+
+// requirePlatformAdmin is requireHuman for the operations plane (A5):
+// opening projects, managing accounts, the schedule rules. The token side
+// never passes, and neither does a human without the platform admin role —
+// a browser session alone is not the operations desk.
+func (s *Server) requirePlatformAdmin(c *gin.Context) {
+	who, ok := s.resolveCaller(c)
+	if !ok {
+		fail(c, apperr.New(apperr.Unauthorized, "authentication required"))
+		c.Abort()
+		return
+	}
+	if !who.Human {
+		fail(c, apperr.New(apperr.Forbidden, "this route answers to a browser session, not a token"))
+		c.Abort()
+		return
+	}
+	user, found := s.repo.User(who.UserID)
+	if !found || !domain.IsPlatformAdmin(user) {
+		fail(c, apperr.New(apperr.Forbidden, "this route answers to a platform admin"))
 		c.Abort()
 		return
 	}

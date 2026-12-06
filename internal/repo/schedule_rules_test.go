@@ -17,6 +17,10 @@ func dueRule(t *testing.T, store *Store, rule domain.ScheduleRule) domain.Schedu
 	if rule.ProjectID == "" {
 		rule.ProjectID = "p1"
 	}
+	// The rule can only reference a project that exists (A5).
+	if err := store.PutProject(domain.Project{ID: rule.ProjectID, Name: "Project " + rule.ProjectID}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.PutScheduleRule(rule); err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +37,12 @@ func TestScheduleRuleIsCheckedAtTheDoor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+
+	// The project the enabled rules below reference exists, so they reach
+	// the refusal meant for them (A5).
+	if err := store.PutProject(domain.Project{ID: "p1", Name: "Project p1"}); err != nil {
+		t.Fatal(err)
+	}
 
 	for name, rule := range map[string]domain.ScheduleRule{
 		"unparsable cron": {ID: "r", Cron: "not a cron"},

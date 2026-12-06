@@ -112,9 +112,17 @@ func (h *workOrdersHandlers) create(c *gin.Context) {
 		fail(c, apperr.New(apperr.Invalid, "projectId and title are required"))
 		return
 	}
+	// A work order belongs to a project from the registry (A5): the caller
+	// names one that exists, a typo is refused instead of splitting the
+	// board in two.
+	projectID := strings.TrimSpace(body.ProjectID)
+	if _, found := h.store.Project(projectID); !found {
+		fail(c, apperr.Newf(apperr.NotFound, "project %q does not exist", projectID))
+		return
+	}
 	order := domain.WorkOrder{
 		ID:                  repo.NewWorkOrderID(),
-		ProjectID:           strings.TrimSpace(body.ProjectID),
+		ProjectID:           projectID,
 		Title:               strings.TrimSpace(body.Title),
 		Requirement:         body.Requirement,
 		IssueID:             strings.TrimSpace(body.IssueID),

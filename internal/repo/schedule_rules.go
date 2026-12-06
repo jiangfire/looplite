@@ -18,8 +18,9 @@ import (
 // explicit pointers, wired in newStore.
 type ScheduleRulesRepo struct {
 	*deps
-	flows  *FlowTemplatesRepo
-	orders *WorkOrdersRepo
+	flows    *FlowTemplatesRepo
+	orders   *WorkOrdersRepo
+	projects *ProjectsRepo
 }
 
 // PutScheduleRule writes a schedule rule. The rule is checked at the door: a
@@ -40,6 +41,11 @@ func (r *ScheduleRulesRepo) PutScheduleRule(rule domain.ScheduleRule) error {
 	if rule.Enabled && expression != "" {
 		if strings.TrimSpace(rule.ProjectID) == "" || strings.TrimSpace(rule.Title) == "" {
 			return fmt.Errorf("schedule rule %s: an enabled rule needs a projectId and a title", id)
+		}
+		if projectID := strings.TrimSpace(rule.ProjectID); projectID != "" {
+			if _, found := r.projects.Project(projectID); !found {
+				return fmt.Errorf("schedule rule %s: project %q does not exist", id, projectID)
+			}
 		}
 		if templateID := strings.TrimSpace(rule.FlowTemplateID); templateID != "" {
 			if _, found := r.flows.FlowTemplate(templateID); !found {

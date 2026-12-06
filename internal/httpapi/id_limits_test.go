@@ -32,6 +32,7 @@ func idOf(n int) string {
 func TestTheIDsThatDoNotFitAreRefused(t *testing.T) {
 	router, store := newTestRouter(t)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 	agent := agentClient(t, router, store, "bot")
 
 	// The work order the agent writes back to.
@@ -230,6 +231,8 @@ func TestTheIDsThatDoNotFitAreRefused(t *testing.T) {
 func TestAnIDAtTheLimitIsAccepted(t *testing.T) {
 	router, store := newTestRouter(t)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
+	seedProject(t, store, idOf(128))
 
 	acceptance := idOf(64)
 	status, answer := human.do(http.MethodPost, "/api/work-orders", map[string]any{
@@ -327,6 +330,7 @@ func TestAnIDAtTheLimitIsAccepted(t *testing.T) {
 func TestAnEditWithoutATitleIsNotRefused(t *testing.T) {
 	router, store := newTestRouter(t)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 
 	status, answer := human.do(http.MethodPost, "/api/work-orders", map[string]any{
 		"projectId": "p1", "title": "the order",
@@ -350,6 +354,7 @@ func TestAnEditWithoutATitleIsNotRefused(t *testing.T) {
 func TestTheMCPExitRefusesTheSameWay(t *testing.T) {
 	router, store := newTestRouter(t)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 	agent := agentClient(t, router, store, "bot")
 
 	status, answer := human.do(http.MethodPost, "/api/work-orders", map[string]any{

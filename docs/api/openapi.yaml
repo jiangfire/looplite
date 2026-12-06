@@ -117,7 +117,7 @@ paths:
             schema:
               type: object
               properties:
-                projectId: { type: string, maxLength: 128 }
+                projectId: { type: string, maxLength: 128, description: "A project from the registry (A5): the work order belongs to it; a project the registry does not hold is refused." }
                 title: { type: string, maxLength: 255 }
                 requirement: { type: string }
                 issueId: { type: string, maxLength: 64 }
@@ -533,6 +533,94 @@ paths:
                   total: { type: integer }
                 required: [resources, total]
         "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/projects:
+    get:
+      operationId: list_projects
+      summary: List the project registry.
+      description: |
+        A project is the delivery unit a work order belongs to (A5). New
+        work orders name one project from this registry; the board filters
+        on it and the schedule rules generate into it. The registry answers
+        to every caller; opening and renaming a project is an
+        operations-desk action.
+      responses:
+        "200":
+          description: The registry.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+                  total: { type: integer }
+                required: [projects, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      operationId: create_project
+      summary: Open a project. Platform admins only, humans only.
+      description: |
+        The id is chosen here and never changes: the work orders reference
+        it by name. The name and the description may be edited later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: { type: string, maxLength: 128 }
+                name: { type: string, maxLength: 255 }
+                description: { type: string }
+              required: [id, name]
+      responses:
+        "201":
+          description: The opened project.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/Project" }
+                required: [project]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/projects/{id}:
+    patch:
+      operationId: rename_project
+      summary: Rename a project or rewrite its description. Platform admins only, humans only.
+      description: |
+        The name is the human-readable label; the id in the path is fixed
+        at birth. An absent description leaves it as it is, an empty one
+        clears it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 255 }
+                description: { type: string, nullable: true }
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: { $ref: "#/components/schemas/Project" }
+                required: [project]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/flow-templates:
     get:
@@ -1002,3 +1090,13 @@ components:
             probedAt: { type: string, format: date-time }
           required: [ok]
       required: [type, id, version, current, publishedAt]
+    Project:
+      type: object
+      description: The delivery unit a work order belongs to (A5).
+      properties:
+        id: { type: string, maxLength: 128 }
+        name: { type: string, maxLength: 255 }
+        description: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, name]

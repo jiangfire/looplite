@@ -73,6 +73,7 @@ func TestProposalPipelineOverHTTP(t *testing.T) {
 	router, store := newTestRouter(t)
 	published := seedFlow(t, store)
 	human := humanClient(t, router, store, "lead")
+	seedProject(t, store, "p1")
 
 	// The router was built with an unconfigured client: proposal creation is
 	// refused with a clear error.

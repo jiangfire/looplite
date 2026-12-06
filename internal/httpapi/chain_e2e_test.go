@@ -63,6 +63,9 @@ func TestTheBusinessChainOnARealDatabase(t *testing.T) {
 	}
 	store := openChainStore(t, dsn)
 	createAccount(t, store, chainLogin, chainPassword)
+	if err := store.PutProject(domain.Project{ID: "chain", Name: "the chain"}); err != nil {
+		t.Fatal(err)
+	}
 
 	server := httptestServer(t, store)
 	browser := newBrowserClient(t)

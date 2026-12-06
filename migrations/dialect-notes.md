@@ -51,6 +51,8 @@
 | `template_id` | 128 | — | — | 模板标识,与 `flow_template_id` 同形,被主键与索引引用 |
 | `resource_id` | 128 | — | — | 资源标识,被主键与索引引用 |
 | `project_id` | 128 | — | — | 项目标识,被索引 |
+| `projects.id` | 128 | — | — | 项目标识,调用方直给(A5):开项目时自选、此后不变;契约 maxLength 128,入口拒 |
+| `projects.name` | 255 | — | — | 项目名,调用方直给(A5);契约 maxLength 255,入口拒 |
 | `title` | 255 | — | — | 标题,人写的整句 |
 | `token_hash` | 64 | — | — | sha256 的十六进制,长度由算法定死,不能短 |
 | `upload_token_hash` | 64 | — | — | sha256 的十六进制,与 `token_hash` 同形 |
@@ -98,3 +100,7 @@ indexFile)在模板发布的关口拒;提案的 template_id 是引用型(先匹�
 全表、users 全表、预览网关的 backend_url)保持现状不设。**清单与逐字段落
 点以 `tasks/evidence/A-CONTRACT-2-evidence.md` 为准**,这一段只是指针,两
 处清单不各改各的。
+
+A5 卡(2026-12-06)给上面判「调用方不可达」的两组开了 HTTP 入口:projects
+(上表两行)是新增的调用方直给字符串;users 与 schedule_rules 的入口在各自
+的路由落地时按同一契约补限长。

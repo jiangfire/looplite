@@ -33,6 +33,7 @@ type Server struct {
 	resources  *resourcesHandlers
 	tokens     *tokenHandlers
 	flow       *flowHandlers
+	projects   *projectsHandlers
 	started    time.Time
 }
 
@@ -45,6 +46,7 @@ func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.
 	s.resources = newResourcesHandlers(store)
 	s.tokens = newTokenHandlers(store)
 	s.flow = newFlowHandlers(store, client)
+	s.projects = newProjectsHandlers(store)
 	return s.router()
 }
 
@@ -65,6 +67,15 @@ func (s *Server) router() *gin.Engine {
 	// edits answer to humans only (D22).
 	orders := api.Group("/work-orders", s.requireCaller)
 	orders.GET("", s.workOrders.list)
+
+	// The project routes (A5): the registry the work orders reference.
+	// Reading it is for every caller; opening and renaming a project is an
+	// operations-desk action — a platform admin on a browser session, never
+	// the token side.
+	projects := api.Group("/projects", s.requireCaller)
+	projects.GET("", s.projects.list)
+	projects.POST("", s.requireHuman, s.requirePlatformAdmin, s.projects.create)
+	projects.PATCH("/:id", s.requireHuman, s.requirePlatformAdmin, s.projects.patch)
 	orders.POST("", s.workOrders.create)
 	orders.GET("/:id", s.workOrders.get)
 	orders.PATCH("/:id", s.workOrders.patch)
