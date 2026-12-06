@@ -105,6 +105,12 @@ func (h *resourcesHandlers) publish(c *gin.Context) {
 	if !decodeJSON(c, &body) {
 		return
 	}
+	// The id of a resource is bounded by the column it lands in: a value that
+	// does not fit is refused here, so both databases answer the same way
+	// (see id_limits.go).
+	if refuseTooLongID(c, "id", strings.TrimSpace(body.ID), domain.ResourceIDWidth) {
+		return
+	}
 	resource := domain.ResourceVersion{
 		Type: strings.TrimSpace(body.Type), ID: strings.TrimSpace(body.ID), Content: body.Content,
 	}

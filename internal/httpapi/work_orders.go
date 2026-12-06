@@ -97,6 +97,16 @@ func (h *workOrdersHandlers) create(c *gin.Context) {
 	if !decodeJSON(c, &body) {
 		return
 	}
+	// The ids the caller gives are bounded by the columns they land in: a
+	// value that does not fit is refused here, so both databases answer the
+	// same way (see id_limits.go).
+	if refuseTooLongID(c, "issueId", strings.TrimSpace(body.IssueID), domain.ReferenceIDWidth) ||
+		refuseTooLongID(c, "parentIssueId", strings.TrimSpace(body.ParentIssueID), domain.ReferenceIDWidth) ||
+		refuseTooLongID(c, "sourceWorkOrderId", strings.TrimSpace(body.SourceWorkOrderID), domain.ReferenceIDWidth) ||
+		refuseTooLongID(c, "flowTemplateId", strings.TrimSpace(body.FlowTemplateID), domain.FlowTemplateIDWidth) ||
+		refuseTooLongAcceptance(c, body.Acceptance) {
+		return
+	}
 	if strings.TrimSpace(body.ProjectID) == "" || strings.TrimSpace(body.Title) == "" {
 		fail(c, apperr.New(apperr.Invalid, "projectId and title are required"))
 		return
@@ -271,6 +281,9 @@ func (h *workOrdersHandlers) edit(c *gin.Context, who caller, order domain.WorkO
 		fail(c, apperr.Newf(apperr.Conflict, "a %s work order takes no edits", order.Status))
 		return
 	}
+	if refuseTooLongAcceptance(c, body.Acceptance) {
+		return
+	}
 	if title := strings.TrimSpace(body.Title); title != "" {
 		order.Title = title
 	}
@@ -335,6 +348,9 @@ func (h *workOrdersHandlers) act(c *gin.Context, who caller, order domain.WorkOr
 		}
 		c.JSON(http.StatusOK, gin.H{"workOrder": orderJSON(updated, who, false), "version": updated.Version})
 	case "acceptance":
+		if refuseTooLongResults(c, body.AcceptanceResults) {
+			return
+		}
 		if !h.versionMatches(c, order, body.ExpectedVersion) {
 			return
 		}
@@ -425,6 +441,9 @@ func (h *workOrdersHandlers) submit(c *gin.Context) {
 	if !decodeJSON(c, &body) {
 		return
 	}
+	if refuseTooLongResults(c, body.AcceptanceResults) {
+		return
+	}
 	order, found := h.store.WorkOrder(c.Param("id"))
 	if !found {
 		fail(c, apperr.Newf(apperr.NotFound, "work order %q does not exist", c.Param("id")))
@@ -475,6 +494,9 @@ func (h *workOrdersHandlers) review(c *gin.Context) {
 		AcceptanceResults []domain.AcceptanceResult `json:"acceptanceResults"`
 	}
 	if !decodeJSON(c, &body) {
+		return
+	}
+	if refuseTooLongResults(c, body.AcceptanceResults) {
 		return
 	}
 	order, found := h.store.WorkOrder(c.Param("id"))

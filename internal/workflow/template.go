@@ -34,6 +34,13 @@ func ValidateTemplate(def domain.WorkflowDefinition) error {
 		if strings.TrimSpace(node.ID) == "" || strings.TrimSpace(node.Name) == "" {
 			return fmt.Errorf("%w: a node needs an id and a name", ErrInvalidTemplate)
 		}
+		// The node id and the acceptance ids land in columns of a fixed
+		// width: a template that carries a longer one would be refused by
+		// one database and stored by the other.
+		if length := len([]rune(node.ID)); length > domain.ReferenceIDWidth {
+			return fmt.Errorf("%w: node %q has an id of %d characters, the limit is %d",
+				ErrInvalidTemplate, node.ID, length, domain.ReferenceIDWidth)
+		}
 		if _, dup := nodes[node.ID]; dup {
 			return fmt.Errorf("%w: node id %q is declared twice", ErrInvalidTemplate, node.ID)
 		}
@@ -81,6 +88,12 @@ func validateNodeDeclarations(node domain.WorkflowNode) error {
 	for _, item := range node.Acceptance {
 		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Title) == "" {
 			return fmt.Errorf("%w: node %q has an acceptance condition without id or title", ErrInvalidTemplate, node.ID)
+		}
+		// The acceptance id lands in the column of the work order's
+		// conditions: it has to fit there, on every database.
+		if length := len([]rune(item.ID)); length > domain.AcceptanceIDWidth {
+			return fmt.Errorf("%w: node %q declares acceptance %q, whose id is %d characters, the limit is %d",
+				ErrInvalidTemplate, node.ID, item.ID, length, domain.AcceptanceIDWidth)
 		}
 		if acceptance[item.ID] {
 			return fmt.Errorf("%w: node %q declares acceptance %q twice", ErrInvalidTemplate, node.ID, item.ID)

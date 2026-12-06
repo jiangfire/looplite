@@ -120,11 +120,11 @@ paths:
                 projectId: { type: string }
                 title: { type: string }
                 requirement: { type: string }
-                issueId: { type: string }
-                parentIssueId: { type: string }
-                sourceWorkOrderId: { type: string }
+                issueId: { type: string, maxLength: 64 }
+                parentIssueId: { type: string, maxLength: 64 }
+                sourceWorkOrderId: { type: string, maxLength: 64 }
                 relatedWorkOrderIds: { type: array, items: { type: string } }
-                flowTemplateId: { type: string }
+                flowTemplateId: { type: string, maxLength: 128 }
                 acceptance:
                   type: array
                   items: { $ref: "#/components/schemas/AcceptanceItem" }
@@ -493,7 +493,7 @@ paths:
                 type:
                   type: string
                   enum: [cli_config, skill, mcp_server]
-                id: { type: string }
+                id: { type: string, maxLength: 128 }
                 content:
                   description: "The resource itself: a configuration fragment for cli_config, a file tree for skill, a service definition for mcp_server."
               required: [type, id, content]
@@ -932,14 +932,14 @@ components:
     AcceptanceItem:
       type: object
       properties:
-        id: { type: string }
+        id: { type: string, maxLength: 64 }
         title: { type: string }
         required: { type: boolean }
       required: [id, title]
     AcceptanceResult:
       type: object
       properties:
-        acceptanceId: { type: string }
+        acceptanceId: { type: string, maxLength: 64 }
         verdict: { type: string, enum: [pass, fail] }
         note: { type: string }
       required: [acceptanceId, verdict]
