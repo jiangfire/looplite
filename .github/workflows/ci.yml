@@ -46,7 +46,11 @@ jobs:
           LOOPLITE_DB_DSN: ${{ runner.temp }}/chain.db
         run: |
           "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/first.log"
-          grep -q "applied \[1 2 3 4 5 6 7\]" "$RUNNER_TEMP/first.log"
+          # The applied list follows the scripts on disk; derive it instead of
+          # pinning a literal that rots with every new migration.
+          expected="migrations: applied [$(cd migrations/sqlite && ls *.sql | sed -n 's/^\([0-9]*\)_.*/\1/p' | sort -n | awk '{printf "%s%d", sep, $1+0; sep=" "}')]"
+
+          grep -qF "$expected" "$RUNNER_TEMP/first.log"
           "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/second.log"
           grep -q "nothing to apply" "$RUNNER_TEMP/second.log"
       - name: the business chain on a real database
@@ -133,7 +137,10 @@ jobs:
       - name: the migrations really run on MySQL
         run: |
           LOOPLITE_DB_DSN="$LOOPLITE_MYSQL_DSN" "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/first.log"
-          grep -q "applied \[1 2 3 4 5 6 7\]" "$RUNNER_TEMP/first.log"
+          # Same derivation as the sqlite job, from the mysql scripts.
+          expected="migrations: applied [$(cd migrations/mysql && ls *.sql | sed -n 's/^\([0-9]*\)_.*/\1/p' | sort -n | awk '{printf "%s%d", sep, $1+0; sep=" "}')]"
+
+          grep -qF "$expected" "$RUNNER_TEMP/first.log"
           LOOPLITE_DB_DSN="$LOOPLITE_MYSQL_DSN" "$RUNNER_TEMP/looplite" -migrate 2>&1 | tee "$RUNNER_TEMP/second.log"
           grep -q "nothing to apply" "$RUNNER_TEMP/second.log"
       - name: the business chain on a real database
