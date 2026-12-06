@@ -132,6 +132,8 @@
   - [x] 证据包回填(四条 usage 日志行原文+合计表+提案弧 API 要点+现场路径)+摘要 `# llm_endpoint=real-deepseek`;现场保留在 chat-scratch a-demo/(库/日志/提案原文/脚本)
   - [x] 一次性报送监督(msg_8dfa17cd4eb4);证据提交 789a723 的 CI run `47531791894` 三 job 全绿
   - [x] 监督在库副本独立核 + 验收通过(msg_dbdb9ec32748);现场保留原位不删(demo.db/server.log/answers 等 Owner 或监督复查)
+  - [x] **勘误**(2026-12-06):Owner 看现场时发现 instruction 字段全为 U+FFFD——curl argv 中文经 UCRT64 转码变 GBK、平台按规范替换落库(平台无缺陷);补报 msg_5063a1ea8140,监督裁决 (a)+(b) 都做(msg_7d1242e9f0ca),勘误节已入证据包 §8;内容往返核验从此进监督演示核验清单
+  - [x] **A-DEMO-2 补跑**(@file 修复,4 次真实调用,无历史,项目累计 9 次):指令库内 hex 干净往返;**真模型对真指令回应精准**——提案一措辞指令→6 处纯措辞改写(LOW_PROMPT×5→sample_insufficient),提案二加验收指令→恰好 +1 条 t-e2(acceptance_grew:5->6+HIGH_ACCEPTANCE→risk_high);跨运行缓存命中(冷启动 cached=512,DeepSeek 前缀缓存存活 ~10.5h);未采纳提案(不追 auto_effective);证据包 `tasks/evidence/A-DEMO-2-evidence.md`,现场 a-demo-2/
 
 ## 开放问题(等用户答案)
 
