@@ -26,6 +26,7 @@
 | `work_order_events.id` | 47 | 32 | `event-%013d-%06d` | 前缀 6 + 纳秒 19 + 分隔 1 + 计数器 6 = 32。纳秒最长 20 位,计数器最长 20 位(同上)。最长 6+20+1+20 = 47 |
 | `workflow_template_proposals.id` | 50 | 35 | `proposal-%013d-%06d` | 前缀 9 + 纳秒 19 + 分隔 1 + 计数器 6 = 35。纳秒最长 20 位,计数器最长 20 位(同上)。最长 9+20+1+20 = 50 |
 | `preview_sessions.id` | 19 | 19 | `ps-%016x` | `ps-` 加 8 字节随机数的十六进制,恒 16 位十六进制,加前缀 19 字符。长度由算法定死,不会变长,下界就是 19 |
+| `schedule_rules.id` | 46 | 31 | `rule-%013d-%06d` | 前缀 5 + 纳秒 19 + 分隔 1 + 计数器 6 = 31。纳秒最长 20 位(2262 年后),计数器最长 20 位(同上)。最长 5+20+1+20 = 46。A5-C 起规则 id 由平台铸造(`newCollabID("rule")`),调用方不再给 |
 | `login_name` | 128 | — | — | 工号或账号,被唯一索引;与中文名同一个口径 |
 | `chinese_name` | 128 | — | — | 中文名,与账号共用唯一索引的口径 |
 | `dept_name` | 128 | — | — | 部门名,调用方直给(A5 账号路由);契约 maxLength 128,入口拒 |
@@ -105,4 +106,6 @@ indexFile)在模板发布的关口拒;提案的 template_id 是引用型(先匹�
 A5 卡(2026-12-06)给上面判「调用方不可达」的两组开了 HTTP 入口:projects
 (上表两行)与账号路由(loginName/chineseName/deptName,对应上面 login_name
 族;密码不落列,入口按登录路由同一口径 256 字节拒)已按同一契约补限长;
-schedule_rules 的入口在它的路由落地时照此补。
+schedule_rules 的入口已随 A5-C 落地(name 归 title 族 255、cron 128、
+projectId/flowTemplateId 128、title 255,入口与 schema 双侧拒),规则的
+id 由平台铸造,配方行见铸 id 表。

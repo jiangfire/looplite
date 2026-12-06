@@ -30,11 +30,15 @@ const (
 	ProjectIDWidth = 128
 	// TitleWidth bounds a title a caller or a template author writes: the
 	// title of a work order, of an acceptance condition, of a flow
-	// template and of one of its nodes, and the name of a project. It is
-	// the width of work_orders.title, work_order_acceptance.title,
-	// flow_template_versions.name, work_order_node_snapshots.name and
-	// projects.name.
+	// template and of one of its nodes, the name of a project, and the
+	// name an operator gives a schedule rule. It is the width of
+	// work_orders.title, work_order_acceptance.title,
+	// flow_template_versions.name, work_order_node_snapshots.name,
+	// projects.name and schedule_rules.name.
 	TitleWidth = 255
+	// CronWidth bounds the schedule expression an operator writes into a
+	// schedule rule. It is the width of schedule_rules.cron.
+	CronWidth = 128
 	// OutputKindWidth bounds the kind of a delivered artifact a caller
 	// files. It is the width of work_order_outputs.kind.
 	OutputKindWidth = 32

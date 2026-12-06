@@ -742,6 +742,16 @@ func mintedIDRecipes() []mintedID {
 			},
 		},
 		{
+			column: "schedule_rules.id",
+			format: "rule-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/schedule_rules.go", token: `newCollabID("rule")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
 			column: "preview_sessions.id",
 			format: "ps-%016x",
 			today:  []any{uint64(0x0123456789abcdef)},

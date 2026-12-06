@@ -21,12 +21,15 @@
     if (!iso) return '—';
     const then = new Date(iso);
     if (Number.isNaN(then.getTime())) return '—';
-    const seconds = Math.max(0, (Date.now() - then.getTime()) / 1000);
+    let seconds = (Date.now() - then.getTime()) / 1000;
+    const future = seconds < 0;
+    if (future) seconds = -seconds;
+    const unit = future ? '后' : '前';
     let text;
-    if (seconds < 60) text = '刚刚';
-    else if (seconds < 3600) text = `${Math.floor(seconds / 60)} 分钟前`;
-    else if (seconds < 86400) text = `${Math.floor(seconds / 3600)} 小时前`;
-    else if (seconds < 7 * 86400) text = `${Math.floor(seconds / 86400)} 天前`;
+    if (seconds < 60) text = future ? '马上' : '刚刚';
+    else if (seconds < 3600) text = `${Math.floor(seconds / 60)} 分钟${unit}`;
+    else if (seconds < 86400) text = `${Math.floor(seconds / 3600)} 小时${unit}`;
+    else if (seconds < 7 * 86400) text = `${Math.floor(seconds / 86400)} 天${unit}`;
     else text = then.toLocaleDateString('zh-CN');
     return `<span title="${esc(then.toLocaleString('zh-CN'))}">${esc(text)}</span>`;
   }
@@ -37,6 +40,7 @@
     pool: '<path d="M4 13.5h4l1.6 2.5h4.8L16 13.5h4"/><path d="M5.2 5.5h13.6L20 13.5v3.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.4z"/>',
     projects: '<path d="M3.5 7a2 2 0 0 1 2-2h4.2l1.8 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 9.8h17"/>',
     users: '<circle cx="12" cy="8" r="3.6"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/><path d="M4.5 11.5a2.5 2.5 0 1 1 2-4.3M19.5 11.5a2.5 2.5 0 1 0-2-4.3"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2.5"/>',
     resources: '<path d="M12 3.8 20 8l-8 4.2L4 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
     gate: '<path d="M12 3.6 19 6v5.4c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/>',
     tokens: '<circle cx="8" cy="14.5" r="3.6"/><path d="M11 11.5 20 3m-3.5 3.5 2.6 2.6M14 9l2.4 2.4"/>',
@@ -125,8 +129,8 @@
   ];
 
   function renderRail(active) {
-    // 账号是运营台的一页：只有平台管理员看到入口。
-    const items = (me && me.isPlatformAdmin) ? NAV.concat([['users', '账号', 'users']]) : NAV;
+    // 定时规则与账号同属运营台：只有平台管理员看到入口。
+    const items = (me && me.isPlatformAdmin) ? NAV.concat([['rules', '定时', 'clock'], ['users', '账号', 'users']]) : NAV;
     rail.innerHTML = items.map(([key, label, glyph]) =>
       `<a class="rail-btn" href="#/${key}" data-nav="${key}" title="${label}" aria-label="${label}"` +
       `${active === key ? ' aria-current="page"' : ''}>${icon(glyph)}</a>`).join('') +
@@ -152,6 +156,7 @@
       pool: () => viewPool(),
       projects: () => viewProjects(),
       users: () => viewUsers(),
+      rules: () => viewRules(),
       orders: () => viewOrder(parts[1]),
       resources: () => parts[1] ? viewResource(parts[1], parts[2]) : viewResources(),
       flow: () => viewFlow(),
@@ -495,6 +500,152 @@
       button.textContent = '确认停用？';
       setTimeout(() => {
         if (button.isConnected) { delete button.dataset.armed; button.textContent = '停用'; }
+      }, 3000);
+    }));
+  }
+
+  // ---------- 定时规则 ----------
+
+  async function viewRules() {
+    document.title = '定时规则 · LoopLite';
+    if (!me || !me.isPlatformAdmin) {
+      view.innerHTML = `<div class="view">
+        ${pageHead('定时规则', '到点生成工单的规则。')}
+        <div class="panel"><div class="empty"><div class="big">仅平台管理员</div>定时规则的增删改归运营台管。</div></div>
+      </div>`;
+      return;
+    }
+    const [{ projects }, templateAnswer, { scheduleRules }] = await Promise.all([
+      api('GET', '/api/projects'),
+      api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+      api('GET', '/api/schedule-rules'),
+    ]);
+    const templates = templateAnswer.flowTemplates || [];
+    const rows = scheduleRules.map(rule => `<div class="row">
+        <span class="title">${esc(rule.name || rule.id)}</span>
+        <span class="meta mono">${esc(rule.cron || '—')}</span>
+        <span class="meta hide-narrow">${esc(rule.projectId || '—')}${rule.flowTemplateId ? ' · ' + esc(rule.flowTemplateId) : ''}</span>
+        ${rule.enabled ? '<span class="badge" data-tone="success">启用中</span>' : '<span class="badge">已停用</span>'}
+        <span class="meta">${rule.enabled && rule.nextRun ? '下次 ' + fmtTime(rule.nextRun) : '—'}</span>
+        <button class="btn sm" data-toggle-rule="${esc(rule.id)}" data-enabled="${rule.enabled}">${rule.enabled ? '暂停' : '恢复'}</button>
+        <button class="btn sm" data-del-rule="${esc(rule.id)}" data-name="${esc(rule.name || rule.id)}">删除</button>
+      </div>`).join('');
+    view.innerHTML = `<div class="view">
+      ${pageHead('定时规则', '到点把需求生成进需求池：开成待认领工单，资源版本在认领时锁定。', `<button class="btn primary" id="ruleNew">${icon('plus', 15)} 建规则</button>`)}
+      <div class="panel" id="ruleFormPanel" hidden>
+        <div class="panel-head">建规则<span class="hint">五段 cron；启用中的规则要有项目、标题和表达式</span></div>
+        <div class="panel-body">
+          <form id="ruleForm">
+            <div class="form-grid">
+              <div class="field"><label for="rName">规则名</label><input class="input" id="rName" required maxlength="255"></div>
+              <div class="field"><label for="rCron">cron 表达式</label><input class="input" id="rCron" required maxlength="128" placeholder="*/5 * * * *"></div>
+              <div class="field"><label for="rProject">项目</label><select class="input" id="rProject" required></select></div>
+              <div class="field"><label for="rTemplate">流程模板（可选）</label>
+                <select class="input" id="rTemplate">
+                  <option value="">无模板（用规则自带验收条件）</option>
+                </select>
+                <div class="hint">选定模板后，生成的工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
+              <div class="field"><label for="rTitle">工单标题</label><input class="input" id="rTitle" required maxlength="255"></div>
+              <div class="field"><label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)"><input type="checkbox" id="rEnabled" checked> 启用</label></div>
+            </div>
+            <div class="field"><label for="rRequirement">需求说明</label><textarea class="input" id="rRequirement" rows="4" placeholder="每次生成的工单带上的需求说明"></textarea></div>
+            <div class="field"><label>验收条件（无模板时生效）</label>
+              <div id="rAcceptanceRows"></div>
+              <button class="btn sm" type="button" id="rAcceptanceAdd">${icon('plus', 13)} 加一条</button>
+            </div>
+            <p class="form-error" id="ruleError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="ruleCancel">取消</button>
+              <button class="btn primary" type="submit">建规则</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="panel rows">${rows || `<div class="empty"><div class="big">还没有定时规则</div>点右上角「建规则」让需求自己进池子。</div>`}</div>
+    </div>`;
+
+    const projectSelect = document.getElementById('rProject');
+    if (!projects.length) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = '注册表还没有项目——先去「项目」页开一个';
+      projectSelect.appendChild(option);
+    } else {
+      for (const project of projects) {
+        const option = document.createElement('option');
+        option.value = project.id;
+        option.textContent = `${project.name}（${project.id}）`;
+        projectSelect.appendChild(option);
+      }
+    }
+    const templateSelect = document.getElementById('rTemplate');
+    for (const tpl of templates) {
+      const option = document.createElement('option');
+      option.value = tpl.id;
+      const manual = (tpl.nodes || []).some(node => node.hasManualGate);
+      option.textContent = `${tpl.name || tpl.id} · v${tpl.version}${manual ? ' · 有人工关口' : ''}`;
+      templateSelect.appendChild(option);
+    }
+
+    const panel = document.getElementById('ruleFormPanel');
+    document.getElementById('ruleNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('ruleCancel').addEventListener('click', () => { panel.hidden = true; });
+
+    const acceptRows = document.getElementById('rAcceptanceRows');
+    const addAcceptanceRow = () => {
+      const row = document.createElement('div');
+      row.className = 'accept-item';
+      row.innerHTML = `<span class="name"><input class="input" placeholder="验收条件标题" maxlength="255"></span>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)">
+          <input type="checkbox"> 必过</label>
+        <button class="btn icon sm" type="button" title="删除" aria-label="删除">${icon('trash', 14)}</button>`;
+      row.querySelector('button').addEventListener('click', () => row.remove());
+      acceptRows.appendChild(row);
+    };
+    document.getElementById('rAcceptanceAdd').addEventListener('click', addAcceptanceRow);
+
+    document.getElementById('ruleForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('ruleError');
+      errorLine.textContent = '';
+      const acceptance = [...acceptRows.querySelectorAll('.accept-item')]
+        .map((rowEl, index) => ({
+          id: `a${index + 1}`,
+          title: rowEl.querySelector('input.input').value.trim(),
+          required: rowEl.querySelector('input[type=checkbox]').checked,
+        }))
+        .filter(item => item.title);
+      try {
+        await api('POST', '/api/schedule-rules', {
+          name: document.getElementById('rName').value.trim(),
+          cron: document.getElementById('rCron').value.trim(),
+          projectId: projectSelect.value,
+          flowTemplateId: document.getElementById('rTemplate').value,
+          title: document.getElementById('rTitle').value.trim(),
+          requirement: document.getElementById('rRequirement').value,
+          acceptance,
+          enabled: document.getElementById('rEnabled').checked,
+        });
+        viewRules().catch(showError);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+
+    view.querySelectorAll('[data-toggle-rule]').forEach(button => button.addEventListener('click', () => {
+      api('PATCH', `/api/schedule-rules/${button.dataset.toggleRule}`, { enabled: button.dataset.enabled !== 'true' })
+        .then(() => viewRules().catch(showError))
+        .catch(showError);
+    }));
+    view.querySelectorAll('[data-del-rule]').forEach(button => button.addEventListener('click', () => {
+      const apply = () => api('DELETE', `/api/schedule-rules/${button.dataset.delRule}`)
+        .then(() => viewRules().catch(showError))
+        .catch(showError);
+      if (button.dataset.armed) { apply(); return; }
+      button.dataset.armed = '1';
+      button.textContent = '确认删除？';
+      setTimeout(() => {
+        if (button.isConnected) { delete button.dataset.armed; button.textContent = '删除'; }
       }, 3000);
     }));
   }

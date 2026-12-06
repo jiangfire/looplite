@@ -67,7 +67,10 @@ func (h *projectsHandlers) create(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"project": project})
+	// Answer with the stored row, timestamps and all (the caller's copy
+	// carries zero times).
+	saved, _ := h.store.Project(id)
+	c.JSON(http.StatusCreated, gin.H{"project": saved})
 }
 
 // patch renames a project or rewrites its description. The id is fixed at

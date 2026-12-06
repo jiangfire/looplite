@@ -59,6 +59,21 @@ var callerIDLimits = []struct {
 	{"create_user.loginName", "users.login_name", domain.LoginNameWidth},
 	{"create_user.chineseName", "users.chinese_name", domain.LoginNameWidth},
 	{"create_user.deptName", "users.dept_name", domain.LoginNameWidth},
+	{"ScheduleRule.name", "schedule_rules.name", domain.TitleWidth},
+	{"ScheduleRule.cron", "schedule_rules.cron", domain.CronWidth},
+	{"ScheduleRule.projectId", "schedule_rules.project_id", domain.ProjectIDWidth},
+	{"ScheduleRule.flowTemplateId", "schedule_rules.flow_template_id", domain.FlowTemplateIDWidth},
+	{"ScheduleRule.title", "schedule_rules.title", domain.TitleWidth},
+	{"create_schedule_rule.name", "schedule_rules.name", domain.TitleWidth},
+	{"create_schedule_rule.cron", "schedule_rules.cron", domain.CronWidth},
+	{"create_schedule_rule.projectId", "schedule_rules.project_id", domain.ProjectIDWidth},
+	{"create_schedule_rule.flowTemplateId", "schedule_rules.flow_template_id", domain.FlowTemplateIDWidth},
+	{"create_schedule_rule.title", "schedule_rules.title", domain.TitleWidth},
+	{"update_schedule_rule.name", "schedule_rules.name", domain.TitleWidth},
+	{"update_schedule_rule.cron", "schedule_rules.cron", domain.CronWidth},
+	{"update_schedule_rule.projectId", "schedule_rules.project_id", domain.ProjectIDWidth},
+	{"update_schedule_rule.flowTemplateId", "schedule_rules.flow_template_id", domain.FlowTemplateIDWidth},
+	{"update_schedule_rule.title", "schedule_rules.title", domain.TitleWidth},
 }
 
 // templateContentLimits are the widths of what a template carries: the

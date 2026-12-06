@@ -695,9 +695,10 @@ paths:
       summary: Disable or re-enable an account. Platform admins only, humans only.
       description: |
         A disabled account keeps its rows and its history: disabled_at and
-        disabled_by record who pulled the key. The login route and the
-        token side both refuse a disabled account. An admin cannot disable
-        their own account, so the last key cannot fall into the lock.
+        disabled_by record who pulled the key. The login route, the token
+        side and the account's existing browser session all refuse a
+        disabled account: every request re-reads the row. An admin cannot
+        disable their own account, so the last key cannot fall into the lock.
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -756,6 +757,166 @@ paths:
                   ok: { type: boolean }
                 required: [ok]
         "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/schedule-rules:
+    get:
+      operationId: list_schedule_rules
+      summary: List the schedule rules.
+      description: |
+        Every rule that generates work orders on a schedule, with the stored
+        moment it fires next (absent while the rule is disabled or carries
+        no parsable expression). Reading the registry answers to any caller;
+        every move on a rule answers to a platform admin on a browser
+        session, and the MCP exit does not see those routes (A5).
+      responses:
+        "200":
+          description: The rules, ordered by name.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  scheduleRules:
+                    type: array
+                    items: { $ref: "#/components/schemas/ScheduleRule" }
+                  total: { type: integer }
+                required: [scheduleRules, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+    post:
+      operationId: create_schedule_rule
+      summary: Create a schedule rule. Platform admins only, humans only.
+      description: |
+        The rule is checked at the door: the cron expression has to parse in
+        the five-field syntax, an enabled rule needs the expression plus a
+        projectId and a title to build its work order from, and the project
+        and the flow template it names have to exist. The id is minted by
+        the platform. The repo recomputes nextRun from the expression.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                  description: What the operator calls the rule.
+                cron:
+                  type: string
+                  maxLength: 128
+                  description: The five-field cron expression the rule fires on.
+                projectId:
+                  type: string
+                  maxLength: 128
+                  description: The project a generated work order belongs to.
+                flowTemplateId:
+                  type: string
+                  maxLength: 128
+                  description: "Optional: the template a generated work order follows."
+                title:
+                  type: string
+                  maxLength: 255
+                  description: The title of the generated work order.
+                requirement:
+                  type: string
+                  description: The requirement of the generated work order.
+                acceptance:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceItem" }
+                  description: The acceptance conditions when no template is named.
+                enabled:
+                  type: boolean
+                  description: Whether the rule fires at all.
+              required: [name]
+      responses:
+        "201":
+          description: The rule was stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: { $ref: "#/components/schemas/ScheduleRule" }
+                required: [rule]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/schedule-rules/{id}:
+    patch:
+      operationId: update_schedule_rule
+      summary: Update a schedule rule. Platform admins only, humans only.
+      description: |
+        A field the body leaves out keeps its value; a field it sets is
+        replaced, an empty flowTemplateId clearing the template. The same
+        door checks apply as on create, and nextRun is recomputed from the
+        resulting expression and enabled flag.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                cron:
+                  type: string
+                  maxLength: 128
+                projectId:
+                  type: string
+                  maxLength: 128
+                flowTemplateId:
+                  type: string
+                  maxLength: 128
+                title:
+                  type: string
+                  maxLength: 255
+                requirement:
+                  type: string
+                acceptance:
+                  type: array
+                  items: { $ref: "#/components/schemas/AcceptanceItem" }
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: The rule was updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rule: { $ref: "#/components/schemas/ScheduleRule" }
+                required: [rule]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: delete_schedule_rule
+      summary: Delete a schedule rule. Platform admins only, humans only.
+      description: |
+        The rule is configuration, not history: the work orders it already
+        generated stay. A deleted rule fires no more.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The rule was deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1254,3 +1415,28 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       required: [id, loginName, chineseName]
+    ScheduleRule:
+      type: object
+      description: "A rule that generates work orders on a schedule (A5). The platform fires the rule; it never runs the work the order asks for."
+      properties:
+        id: { type: string, description: Minted by the platform, never chosen by the caller. }
+        name: { type: string, maxLength: 255 }
+        cron:
+          type: string
+          maxLength: 128
+          description: The five-field cron expression the rule fires on.
+        enabled: { type: boolean }
+        projectId: { type: string, maxLength: 128 }
+        flowTemplateId: { type: string, maxLength: 128 }
+        title: { type: string, maxLength: 255 }
+        requirement: { type: string }
+        acceptance:
+          type: array
+          items: { $ref: "#/components/schemas/AcceptanceItem" }
+        nextRun:
+          type: string
+          format: date-time
+          description: "The stored moment the rule fires next; absent while the rule is disabled or carries no parsable expression."
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id]

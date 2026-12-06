@@ -35,6 +35,7 @@ type Server struct {
 	flow       *flowHandlers
 	projects   *projectsHandlers
 	users      *usersHandlers
+	schedule   *scheduleHandlers
 	started    time.Time
 }
 
@@ -49,6 +50,7 @@ func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.
 	s.flow = newFlowHandlers(store, client)
 	s.projects = newProjectsHandlers(store)
 	s.users = newUsersHandlers(store)
+	s.schedule = newScheduleHandlers(store)
 	return s.router()
 }
 
@@ -74,6 +76,14 @@ func (s *Server) router() *gin.Engine {
 	// Reading it is for every caller; opening and renaming a project is an
 	// operations-desk action — a platform admin on a browser session, never
 	// the token side.
+	// 定时规则：读注册表对任何 caller 开（与项目注册表同形），动规则
+	// 只归平台管理员的浏览器会话。MCP 出口不见这些路由。
+	rules := api.Group("/schedule-rules", s.requireCaller)
+	rules.GET("", s.schedule.list)
+	rules.POST("", s.requireHuman, s.requirePlatformAdmin, s.schedule.create)
+	rules.PATCH("/:id", s.requireHuman, s.requirePlatformAdmin, s.schedule.patch)
+	rules.DELETE("/:id", s.requireHuman, s.requirePlatformAdmin, s.schedule.delete)
+
 	projects := api.Group("/projects", s.requireCaller)
 	projects.GET("", s.projects.list)
 	projects.POST("", s.requireHuman, s.requirePlatformAdmin, s.projects.create)

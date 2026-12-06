@@ -76,6 +76,16 @@ func (r *ScheduleRulesRepo) PutScheduleRule(rule domain.ScheduleRule) error {
 	})
 }
 
+// NewScheduleRuleID mints the id of a schedule rule: the same shape the
+// collaboration ids wear, under the rule kind.
+func NewScheduleRuleID() string { return newCollabID("rule") }
+
+// DeleteScheduleRule removes a rule. The work orders it already generated
+// stay: the rule is configuration, not history.
+func (r *ScheduleRulesRepo) DeleteScheduleRule(id string) error {
+	return r.DB.Where("id = ?", strings.TrimSpace(id)).Delete(&scheduleRuleRow{}).Error
+}
+
 // ScheduleRule returns the rule with the given id.
 func (r *ScheduleRulesRepo) ScheduleRule(id string) (domain.ScheduleRule, bool) {
 	id = strings.TrimSpace(id)
