@@ -109,6 +109,7 @@ var (
 	inlineKeyPattern   = regexp.MustCompile(`(?is)^(?:unique\s+)?key\s+` + tick + `(\w+)` + tick + `\s*\((.*)\)$`)
 	primaryKeyPattern  = regexp.MustCompile(`(?is)^primary\s+key\s*\((.*)\)$`)
 	columnPattern      = regexp.MustCompile("^`?(\\w+)`?\\s+(.*)$")
+	alterAddPattern    = regexp.MustCompile(`(?is)^alter\s+table\s+` + tick + `(\w+)` + tick + `\s+add\s+(?:column\s+)?` + tick + `(\w+)` + tick + `\s+(.*)$`)
 )
 
 // parseScripts reads the schema the scripts of a dialect declare.
@@ -140,6 +141,24 @@ func parseScripts(t *testing.T, list []Script) schemaSpec {
 					}
 					spec.tables[i].indexes = append(spec.tables[i].indexes,
 						indexSpec{name: name, columns: columns, unique: unique})
+				}
+			case strings.HasPrefix(strings.ToLower(statement), "alter table"):
+				table, column, err := parseAlterAddColumn(statement)
+				if err != nil {
+					t.Fatalf("%03d_%s: %v", script.Version, script.Name, err)
+				}
+				// An added column lands at the end of the table; the model
+				// keeps the field in the same place.
+				found := false
+				for i := range spec.tables {
+					if spec.tables[i].name != table {
+						continue
+					}
+					spec.tables[i].columns = append(spec.tables[i].columns, column)
+					found = true
+				}
+				if !found {
+					t.Fatalf("%03d_%s: the alter names the unknown table %q", script.Version, script.Name, table)
 				}
 			}
 		}
@@ -199,6 +218,19 @@ func declaredType(declaration string) string {
 		declared += fields[1]
 	}
 	return declared
+}
+
+// parseAlterAddColumn reads one ALTER TABLE that adds a column: the table it
+// names and the column it adds.
+func parseAlterAddColumn(statement string) (string, columnSpec, error) {
+	match := alterAddPattern.FindStringSubmatch(statement)
+	if match == nil {
+		return "", columnSpec{}, fmt.Errorf("cannot read the added column of %q", firstLine(statement))
+	}
+	declared := match[3]
+	return match[1], columnSpec{
+		name: match[2], class: typeClass(declared), declared: declaredType(declared),
+	}, nil
 }
 
 // parseCreateIndex reads one CREATE INDEX statement.

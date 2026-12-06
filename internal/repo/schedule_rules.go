@@ -66,6 +66,8 @@ func (r *ScheduleRulesRepo) PutScheduleRule(rule domain.ScheduleRule) error {
 		}
 		nextRun = timePtr(next)
 	}
+	// The upsert never touches last_fired_at: the cooldown keeps its last
+	// real fire even when the rule is edited.
 	return upsert(r.DB, "schedule_rules", map[string]any{
 		"id": id, "name": rule.Name, "cron": expression, "enabled": rule.Enabled,
 		"project_id": strings.TrimSpace(rule.ProjectID), "flow_template_id": rule.FlowTemplateID,
@@ -127,53 +129,101 @@ func (r *ScheduleRulesRepo) DueScheduleRules(now time.Time) []domain.ScheduleRul
 	return out
 }
 
+// ScheduleCooldown is the minimum spacing of two consecutive fires of one
+// rule: an occurrence that falls inside the window still advances — the rule
+// does not fall behind — but generates no order, and the skip is reported.
+// It mirrors AutoEffectCooldown: the same seven days, the same semantics —
+// automatic effects keep their distance. A constant on purpose; promote it
+// to a rule field when a template really needs its own cadence (A5 ruling).
+const ScheduleCooldown = AutoEffectCooldown
+
+// CooldownSkip records one occurrence a rule did not generate an order for,
+// because the previous fire is still inside ScheduleCooldown.
+type CooldownSkip struct {
+	RuleID string
+	Name   string
+	// Until is the earliest moment the rule generates an order again.
+	Until time.Time
+}
+
 // FireDueScheduleRules fires every rule due at the given moment: each fire
 // generates one work order in the requirement pool, open and claimable, and
-// advances the rule to its next occurrence (D19). A rule whose order cannot
-// be built — its template was deleted, say — still advances, so a broken
-// rule does not fire on every tick; the error is reported to the caller.
-func (r *ScheduleRulesRepo) FireDueScheduleRules(now time.Time) ([]domain.WorkOrder, []error) {
+// advances the rule to its next occurrence (D19). A rule whose previous fire
+// lies inside ScheduleCooldown skips the occurrence — it advances without
+// generating, and the skip comes back to the caller to report. A rule whose
+// order cannot be built — its template was deleted, say — still advances, so
+// a broken rule does not fire on every tick; the error is reported to the
+// caller.
+func (r *ScheduleRulesRepo) FireDueScheduleRules(now time.Time) ([]domain.WorkOrder, []CooldownSkip, []error) {
 	var fired []domain.WorkOrder
+	var skipped []CooldownSkip
 	var problems []error
 	for _, rule := range r.DueScheduleRules(now) {
-		order, err := r.fire(rule, now)
+		order, skip, err := r.fire(rule, now)
 		if err != nil {
 			problems = append(problems, err)
 			continue
 		}
+		if skip != nil {
+			skipped = append(skipped, *skip)
+			continue
+		}
 		fired = append(fired, order)
 	}
-	return fired, problems
+	return fired, skipped, problems
 }
 
 // fire generates the work order of one due rule and advances the rule. The
 // advance is guarded by the occurrence being fired, so an occurrence fires at
 // most once even when two ticks race.
-func (r *ScheduleRulesRepo) fire(rule domain.ScheduleRule, now time.Time) (domain.WorkOrder, error) {
+func (r *ScheduleRulesRepo) fire(rule domain.ScheduleRule, now time.Time) (domain.WorkOrder, *CooldownSkip, error) {
 	next, err := cronexpr.Next(rule.Cron, now)
 	if err != nil {
-		return domain.WorkOrder{}, fmt.Errorf("schedule rule %s: %w", rule.ID, err)
+		return domain.WorkOrder{}, nil, fmt.Errorf("schedule rule %s: %w", rule.ID, err)
+	}
+	// The cooldown spaces consecutive fires of one rule. A skipped
+	// occurrence leaves last_fired_at alone, so the window closes on the
+	// real fire, not on the skips.
+	if !rule.LastFiredAt.IsZero() && now.Sub(rule.LastFiredAt) < ScheduleCooldown {
+		if _, err := r.advanceRule(rule, next, nil); err != nil {
+			return domain.WorkOrder{}, nil, fmt.Errorf("schedule rule %s: advance: %w", rule.ID, err)
+		}
+		return domain.WorkOrder{}, &CooldownSkip{
+			RuleID: rule.ID, Name: rule.Name, Until: rule.LastFiredAt.Add(ScheduleCooldown),
+		}, nil
 	}
 	order, buildErr := r.buildRuleOrder(rule)
 	// The occurrence is consumed either way: a rule that cannot build its
 	// order skips this occurrence instead of firing on every tick.
-	advanced := r.DB.Model(&scheduleRuleRow{}).
-		Where("id = ? AND next_run = ?", rule.ID, rule.NextRun).
-		Update("next_run", next)
-	if advanced.Error != nil {
-		return domain.WorkOrder{}, fmt.Errorf("schedule rule %s: advance: %w", rule.ID, advanced.Error)
+	advanced, err := r.advanceRule(rule, next, timePtr(now.UTC()))
+	if err != nil {
+		return domain.WorkOrder{}, nil, fmt.Errorf("schedule rule %s: advance: %w", rule.ID, err)
 	}
 	if buildErr != nil {
-		return domain.WorkOrder{}, buildErr
+		return domain.WorkOrder{}, nil, buildErr
 	}
-	if advanced.RowsAffected == 0 {
+	if advanced == 0 {
 		// Another tick fired this occurrence first.
-		return domain.WorkOrder{}, nil
+		return domain.WorkOrder{}, nil, nil
 	}
 	if err := r.orders.PutWorkOrder(order); err != nil {
-		return domain.WorkOrder{}, fmt.Errorf("schedule rule %s: %w", rule.ID, err)
+		return domain.WorkOrder{}, nil, fmt.Errorf("schedule rule %s: %w", rule.ID, err)
 	}
-	return order, nil
+	return order, nil, nil
+}
+
+// advanceRule moves one rule to its next occurrence, guarded by the
+// occurrence being consumed. lastFired lands only on a real fire; a nil
+// leaves the column alone.
+func (r *ScheduleRulesRepo) advanceRule(rule domain.ScheduleRule, next time.Time, lastFired *time.Time) (int64, error) {
+	columns := map[string]any{"next_run": next}
+	if lastFired != nil {
+		columns["last_fired_at"] = lastFired
+	}
+	upd := r.DB.Model(&scheduleRuleRow{}).
+		Where("id = ? AND next_run = ?", rule.ID, rule.NextRun).
+		Updates(columns)
+	return upd.RowsAffected, upd.Error
 }
 
 // buildRuleOrder assembles the work order of a rule. With a flow template the
@@ -239,6 +289,9 @@ func scheduleRuleFromRow(row scheduleRuleRow) domain.ScheduleRule {
 	}
 	if row.NextRun != nil {
 		rule.NextRun = *row.NextRun
+	}
+	if row.LastFired != nil {
+		rule.LastFiredAt = *row.LastFired
 	}
 	if row.Created != nil {
 		rule.CreatedAt = *row.Created

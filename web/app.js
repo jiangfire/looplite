@@ -527,6 +527,7 @@
         <span class="meta hide-narrow">${esc(rule.projectId || '—')}${rule.flowTemplateId ? ' · ' + esc(rule.flowTemplateId) : ''}</span>
         ${rule.enabled ? '<span class="badge" data-tone="success">启用中</span>' : '<span class="badge">已停用</span>'}
         <span class="meta">${rule.enabled && rule.nextRun ? '下次 ' + fmtTime(rule.nextRun) : '—'}</span>
+        <span class="meta hide-narrow">${rule.lastFiredAt ? '上次 ' + fmtTime(rule.lastFiredAt) : ''}</span>
         <button class="btn sm" data-toggle-rule="${esc(rule.id)}" data-enabled="${rule.enabled}">${rule.enabled ? '暂停' : '恢复'}</button>
         <button class="btn sm" data-del-rule="${esc(rule.id)}" data-name="${esc(rule.name || rule.id)}">删除</button>
       </div>`).join('');

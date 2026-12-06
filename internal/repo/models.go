@@ -287,6 +287,9 @@ type scheduleRuleRow struct {
 	NextRun        *time.Time `gorm:"column:next_run;index:idx_schedule_rules_due"`
 	Created        *time.Time `gorm:"column:created_at"`
 	Updated        *time.Time `gorm:"column:updated_at"`
+	// LastFired sits last: 009 adds it with an ALTER, and an added column
+	// lands at the end of the table in both dialects.
+	LastFired *time.Time `gorm:"column:last_fired_at"`
 }
 
 func (scheduleRuleRow) TableName() string { return "schedule_rules" }

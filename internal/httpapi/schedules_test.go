@@ -105,8 +105,8 @@ func TestAScheduleRuleIsCheckedAtTheDoor(t *testing.T) {
 		t.Fatalf("store a draft rule = %d %v", status, answer)
 	}
 	draft := answer["rule"].(map[string]any)
-	if draft["nextRun"] != nil {
-		t.Fatalf("a draft rule carries a nextRun: %v", draft)
+	if draft["nextRun"] != nil || draft["lastFiredAt"] != nil {
+		t.Fatalf("a draft rule carries a nextRun/lastFiredAt: %v", draft)
 	}
 
 	// A patch replaces the fields it sets; toggling enabled recomputes

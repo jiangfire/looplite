@@ -18,6 +18,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -154,6 +155,9 @@ func appliedVersions(db *gorm.DB) (map[int]bool, error) {
 	return applied, nil
 }
 
+// addColumnPattern reads an ALTER TABLE statement that adds one column.
+var addColumnPattern = regexp.MustCompile(`(?is)^alter\s+table\s+.+\s+add\s+(?:column\s+)`)
+
 // applyScript runs one script and writes down that it ran.
 func applyScript(db *gorm.DB, script Script) error {
 	statements := splitStatements(script.SQL)
@@ -163,6 +167,15 @@ func applyScript(db *gorm.DB, script Script) error {
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		for _, statement := range statements {
 			if err := tx.Exec(statement).Error; err != nil {
+				// An ADD COLUMN cannot be spelled idempotently in either
+				// dialect (no IF NOT EXISTS). A column the database already
+				// has is the shape the AutoMigrate of a service start leaves
+				// behind, so the runner takes it as done instead of failing
+				// the script.
+				if addColumnPattern.MatchString(statement) &&
+					strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+					continue
+				}
 				return fmt.Errorf("migration %03d_%s: %w", script.Version, script.Name, err)
 			}
 		}

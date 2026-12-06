@@ -1437,6 +1437,10 @@ components:
           type: string
           format: date-time
           description: "The stored moment the rule fires next; absent while the rule is disabled or carries no parsable expression."
+        lastFiredAt:
+          type: string
+          format: date-time
+          description: "The moment the rule last generated a work order; the cooldown spaces consecutive fires (ScheduleCooldown). A skipped occurrence does not touch it."
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       required: [id]

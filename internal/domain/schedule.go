@@ -27,7 +27,11 @@ type ScheduleRule struct {
 	Acceptance []AcceptanceItem `json:"acceptance,omitempty"`
 	// NextRun is the stored moment the rule fires next. It is advanced when
 	// the rule fires and empty while the rule is disabled.
-	NextRun   time.Time `json:"nextRun,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	NextRun time.Time `json:"nextRun,omitempty"`
+	// LastFiredAt is the moment the rule last generated a work order. The
+	// cooldown spaces consecutive fires (ScheduleCooldown); a skipped
+	// occurrence does not touch it.
+	LastFiredAt time.Time `json:"lastFiredAt,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
 }

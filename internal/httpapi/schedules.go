@@ -38,6 +38,9 @@ func ruleJSON(rule domain.ScheduleRule) gin.H {
 	if !rule.NextRun.IsZero() {
 		out["nextRun"] = rule.NextRun
 	}
+	if !rule.LastFiredAt.IsZero() {
+		out["lastFiredAt"] = rule.LastFiredAt
+	}
 	return out
 }
 
