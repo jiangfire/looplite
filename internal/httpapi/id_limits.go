@@ -38,12 +38,27 @@ func refuseTooLongID(c *gin.Context, field, value string, limit int) bool {
 	return true
 }
 
-// refuseTooLongAcceptance refuses the ids of the acceptance conditions a
-// caller files. The value is measured as it is stored: the conditions are
-// kept as they were written, spaces included.
+// refuseTooLongAcceptance refuses the ids and the titles of the acceptance
+// conditions a caller files. The value is measured as it is stored: the
+// conditions are kept as they were written, spaces included.
 func refuseTooLongAcceptance(c *gin.Context, items []domain.AcceptanceItem) bool {
 	for i, item := range items {
-		if refuseTooLongID(c, fmt.Sprintf("acceptance[%d].id", i), item.ID, domain.AcceptanceIDWidth) {
+		if refuseTooLongID(c, fmt.Sprintf("acceptance[%d].id", i), item.ID, domain.AcceptanceIDWidth) ||
+			refuseTooLongID(c, fmt.Sprintf("acceptance[%d].title", i), item.Title, domain.TitleWidth) {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseTooLongOutputs refuses the fields of the delivered artifacts a
+// caller files. The values are measured as they are stored: the artifacts
+// are kept as they were written, spaces included.
+func refuseTooLongOutputs(c *gin.Context, outputs []domain.WorkOrderOutput) bool {
+	for i, output := range outputs {
+		if refuseTooLongID(c, fmt.Sprintf("outputs[%d].kind", i), output.Kind, domain.OutputKindWidth) ||
+			refuseTooLongID(c, fmt.Sprintf("outputs[%d].title", i), output.Title, domain.TitleWidth) ||
+			refuseTooLongID(c, fmt.Sprintf("outputs[%d].url", i), output.URL, domain.OutputURLWidth) {
 			return true
 		}
 	}

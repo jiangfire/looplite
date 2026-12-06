@@ -40,6 +40,12 @@ func (h *tokenHandlers) mint(c *gin.Context) {
 	if !decodeJSON(c, &body) {
 		return
 	}
+	// The name of a token is bounded by the column it lands in: a value
+	// that does not fit is refused here, so both databases answer the same
+	// way (see id_limits.go).
+	if refuseTooLongID(c, "name", strings.TrimSpace(body.Name), domain.TokenNameWidth) {
+		return
+	}
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		fail(c, apperr.New(apperr.Unavailable, "no randomness available"))

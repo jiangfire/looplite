@@ -18,9 +18,48 @@ const (
 	// order sits on.
 	ReferenceIDWidth = 64
 	// FlowTemplateIDWidth bounds the id of a flow template. It is the width
-	// of work_orders.flow_template_id.
+	// of work_orders.flow_template_id and of
+	// flow_template_versions.template_id.
 	FlowTemplateIDWidth = 128
 	// ResourceIDWidth bounds the id of a resource. It is the width of
-	// resource_versions.resource_id.
+	// resource_versions.resource_id and of
+	// work_order_resources.resource_id.
 	ResourceIDWidth = 128
+	// ProjectIDWidth bounds the project a work order belongs to. It is the
+	// width of work_orders.project_id.
+	ProjectIDWidth = 128
+	// TitleWidth bounds a title a caller or a template author writes: the
+	// title of a work order, of an acceptance condition, of a flow
+	// template and of one of its nodes. It is the width of
+	// work_orders.title, work_order_acceptance.title,
+	// flow_template_versions.name and work_order_node_snapshots.name.
+	TitleWidth = 255
+	// OutputKindWidth bounds the kind of a delivered artifact a caller
+	// files. It is the width of work_order_outputs.kind.
+	OutputKindWidth = 32
+	// OutputURLWidth bounds the url of a delivered artifact a caller
+	// files. It is the width of work_order_outputs.url.
+	OutputURLWidth = 1024
+	// ClaimantWidth bounds the claimant a human names in a claim: the
+	// holder an order changes hands to. It is the width of
+	// work_orders.claimed_by, and of work_order_events.actor, which
+	// records the same value on the timeline.
+	ClaimantWidth = 128
+	// TokenNameWidth bounds the name a caller gives a personal access
+	// token. It is the width of api_tokens.name. It is deliberately not
+	// the claimant constant: a token name is a label a caller makes up, a
+	// claimant is another login — tightening one must not tighten the
+	// other.
+	TokenNameWidth = 128
+	// PreviewSourcePathWidth bounds the source directory the preview
+	// contract of a template names inside the uploaded bundle. It is the
+	// width of work_order_previews.source_path.
+	PreviewSourcePathWidth = 1024
+	// PreviewEntryFileWidth bounds the entry document the preview contract
+	// of a template names. It is the width of
+	// work_order_previews.entry_file.
+	PreviewEntryFileWidth = 512
+	// PreviewKindWidth bounds the kind the preview contract of a template
+	// declares. It is the width of work_order_previews.kind.
+	PreviewKindWidth = 32
 )

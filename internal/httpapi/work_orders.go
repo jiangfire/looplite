@@ -97,10 +97,11 @@ func (h *workOrdersHandlers) create(c *gin.Context) {
 	if !decodeJSON(c, &body) {
 		return
 	}
-	// The ids the caller gives are bounded by the columns they land in: a
-	// value that does not fit is refused here, so both databases answer the
-	// same way (see id_limits.go).
-	if refuseTooLongID(c, "issueId", strings.TrimSpace(body.IssueID), domain.ReferenceIDWidth) ||
+	// The ids and the bounded strings the caller gives are refused here, so
+	// both databases answer the same way (see id_limits.go).
+	if refuseTooLongID(c, "projectId", strings.TrimSpace(body.ProjectID), domain.ProjectIDWidth) ||
+		refuseTooLongID(c, "title", strings.TrimSpace(body.Title), domain.TitleWidth) ||
+		refuseTooLongID(c, "issueId", strings.TrimSpace(body.IssueID), domain.ReferenceIDWidth) ||
 		refuseTooLongID(c, "parentIssueId", strings.TrimSpace(body.ParentIssueID), domain.ReferenceIDWidth) ||
 		refuseTooLongID(c, "sourceWorkOrderId", strings.TrimSpace(body.SourceWorkOrderID), domain.ReferenceIDWidth) ||
 		refuseTooLongID(c, "flowTemplateId", strings.TrimSpace(body.FlowTemplateID), domain.FlowTemplateIDWidth) ||
@@ -189,6 +190,13 @@ func (h *workOrdersHandlers) claim(c *gin.Context) {
 		return
 	}
 	claimant := strings.TrimSpace(body.Claimant)
+	// A claimant that does not fit the holder column is refused here, so
+	// both databases answer the same way (see id_limits.go). An empty one
+	// falls back to the caller's own login, which the sign-in already
+	// bounds.
+	if claimant != "" && refuseTooLongID(c, "claimant", claimant, domain.ClaimantWidth) {
+		return
+	}
 	if claimant != "" && claimant != who.LoginName && !who.Human {
 		fail(c, apperr.New(apperr.Forbidden, "claiming on behalf of somebody else is a human action"))
 		return
@@ -284,7 +292,12 @@ func (h *workOrdersHandlers) edit(c *gin.Context, who caller, order domain.WorkO
 	if refuseTooLongAcceptance(c, body.Acceptance) {
 		return
 	}
+	// An empty title changes nothing, so it is not measured; a title that
+	// does not fit the column is refused before it is stored.
 	if title := strings.TrimSpace(body.Title); title != "" {
+		if refuseTooLongID(c, "title", title, domain.TitleWidth) {
+			return
+		}
 		order.Title = title
 	}
 	if body.Requirement != nil {
@@ -338,6 +351,9 @@ func (h *workOrdersHandlers) act(c *gin.Context, who caller, order domain.WorkOr
 	case "output":
 		if len(body.Outputs) == 0 {
 			fail(c, apperr.New(apperr.Invalid, "output action needs outputs"))
+			return
+		}
+		if refuseTooLongOutputs(c, body.Outputs) {
 			return
 		}
 		order.Outputs = append(order.Outputs, body.Outputs...)
@@ -419,6 +435,9 @@ func (h *workOrdersHandlers) outputs(c *gin.Context) {
 	}
 	if len(body.Outputs) == 0 {
 		fail(c, apperr.New(apperr.Invalid, "outputs are required"))
+		return
+	}
+	if refuseTooLongOutputs(c, body.Outputs) {
 		return
 	}
 	order.Outputs = append(order.Outputs, body.Outputs...)

@@ -73,8 +73,25 @@ func limitsOnDatabase(t *testing.T, dsn string) string {
 	agent := &http.Client{}
 	bearer := map[string]string{"Authorization": "Bearer " + token}
 
+	// A token name that does not fit its column.
+	status, refused := chainRequest(t, browser, http.MethodPost, server+"/api/auth/tokens", nil,
+		map[string]any{"name": strings.Repeat("a", 129)})
+	if status != http.StatusBadRequest {
+		t.Fatalf("a token name of 129 characters = %d %v, want 400", status, refused)
+	}
+	refusedTokenName := bodyOf(t, refused)
+
+	// A token name at the limit: the column takes it.
+	status, answer = chainRequest(t, browser, http.MethodPost, server+"/api/auth/tokens", nil,
+		map[string]any{"name": strings.Repeat("a", 128)})
+	chainExpect(t, status, answer, http.StatusCreated, "a token name of 128 characters is accepted")
+	tokenName, _ := answer["token"].(map[string]any)["name"].(string)
+	if tokenName != strings.Repeat("a", 128) {
+		t.Fatalf("the token carries the name %q", tokenName)
+	}
+
 	// An acceptance id that does not fit the column it lands in.
-	status, refused := chainRequest(t, browser, http.MethodPost, server+"/api/work-orders", nil,
+	status, refused = chainRequest(t, browser, http.MethodPost, server+"/api/work-orders", nil,
 		map[string]any{
 			"projectId": "limits", "title": "the id that does not fit",
 			"acceptance": []map[string]any{{"id": strings.Repeat("a", 65), "title": "too long"}},
@@ -101,6 +118,16 @@ func limitsOnDatabase(t *testing.T, dsn string) string {
 		t.Fatalf("the order carries the acceptance id %q", stored)
 	}
 
+	// A project and a title at their limits: the columns take them.
+	status, answer = chainRequest(t, browser, http.MethodPost, server+"/api/work-orders", nil,
+		map[string]any{"projectId": strings.Repeat("a", 128), "title": strings.Repeat("a", 255)})
+	chainExpect(t, status, answer, http.StatusCreated, "a project and a title at the limits are accepted")
+	handover, handoverVersion := chainOrder(t, answer)
+	storedOrder := answer["workOrder"].(map[string]any)
+	if storedOrder["projectId"] != strings.Repeat("a", 128) || storedOrder["title"] != strings.Repeat("a", 255) {
+		t.Fatalf("the order carries the project %v and the title %v", storedOrder["projectId"], storedOrder["title"])
+	}
+
 	// The agent holds the order and files its self-evaluation.
 	status, answer = chainRequest(t, agent, http.MethodPost, server+"/api/work-orders/"+id+"/claim",
 		bearer, map[string]any{"expectedVersion": version})
@@ -113,6 +140,46 @@ func limitsOnDatabase(t *testing.T, dsn string) string {
 		bearer, map[string]any{"expectedVersion": version, "action": "start", "body": "the work begins"})
 	chainExpect(t, status, answer, http.StatusOK, "the agent starts the work")
 	_, version = chainOrder(t, answer)
+
+	// An output kind that does not fit its column.
+	status, refused = chainRequest(t, agent, http.MethodPost, server+"/api/work-orders/"+id+"/outputs",
+		bearer, map[string]any{
+			"expectedVersion": version,
+			"outputs":         []map[string]any{{"kind": strings.Repeat("a", 33), "title": "too long"}},
+		})
+	if status != http.StatusBadRequest {
+		t.Fatalf("an output kind of 33 characters = %d %v, want 400", status, refused)
+	}
+	refusedOutput := bodyOf(t, refused)
+
+	// Outputs at their limits: the columns take them.
+	status, answer = chainRequest(t, agent, http.MethodPost, server+"/api/work-orders/"+id+"/outputs",
+		bearer, map[string]any{
+			"expectedVersion": version,
+			"outputs": []map[string]any{
+				{"kind": strings.Repeat("a", 32), "title": strings.Repeat("a", 255), "url": strings.Repeat("a", 1024)},
+			},
+		})
+	chainExpect(t, status, answer, http.StatusOK, "outputs at their limits are accepted")
+	_, version = chainOrder(t, answer)
+
+	// A claimant that does not fit the holder column: the human hands the
+	// order over, the refusal comes before the handover.
+	status, refused = chainRequest(t, browser, http.MethodPost, server+"/api/work-orders/"+handover+"/claim", nil,
+		map[string]any{"expectedVersion": handoverVersion, "claimant": strings.Repeat("a", 129)})
+	if status != http.StatusBadRequest {
+		t.Fatalf("a claimant of 129 characters = %d %v, want 400", status, refused)
+	}
+	refusedClaimant := bodyOf(t, refused)
+
+	// A claimant at the limit: the column takes it.
+	status, answer = chainRequest(t, browser, http.MethodPost, server+"/api/work-orders/"+handover+"/claim", nil,
+		map[string]any{"expectedVersion": handoverVersion, "claimant": strings.Repeat("a", 128)})
+	chainExpect(t, status, answer, http.StatusOK, "a claimant of 128 characters is accepted")
+	holder, _ := answer["workOrder"].(map[string]any)["claimedBy"].(string)
+	if holder != strings.Repeat("a", 128) {
+		t.Fatalf("the order is held by %q", holder)
+	}
 
 	// An acceptance id that does not fit, in the verdict of the agent.
 	status, refused = chainRequest(t, agent, http.MethodPost, server+"/api/work-orders/"+id+"/submit",
@@ -138,8 +205,13 @@ func limitsOnDatabase(t *testing.T, dsn string) string {
 	chainExpect(t, status, answer, http.StatusOK,
 		"an acceptance id of 64 characters in a submission is accepted")
 
-	return fmt.Sprintf("refused: %d %s\nrefused verdict: %d %s\nstored: %s\n",
+	return fmt.Sprintf("refused token name: %d %s\nstored token name: %s\n"+
+		"refused: %d %s\nrefused output kind: %d %s\nrefused claimant: %d %s\n"+
+		"refused verdict: %d %s\nstored: %s\n",
+		http.StatusBadRequest, refusedTokenName, tokenName,
 		http.StatusBadRequest, refusedBody,
+		http.StatusBadRequest, refusedOutput,
+		http.StatusBadRequest, refusedClaimant,
 		http.StatusBadRequest, refusedVerdict,
 		stored)
 }

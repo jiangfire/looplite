@@ -26,6 +26,17 @@ func ValidateTemplate(def domain.WorkflowDefinition) error {
 	if strings.TrimSpace(def.ID) == "" || strings.TrimSpace(def.Name) == "" {
 		return fmt.Errorf("%w: template needs an id and a name", ErrInvalidTemplate)
 	}
+	// The id and the name of the template land in columns of a fixed width:
+	// a template that carries longer ones would be refused by one database
+	// and stored by the other.
+	if length := len([]rune(def.ID)); length > domain.FlowTemplateIDWidth {
+		return fmt.Errorf("%w: the template has an id of %d characters, the limit is %d",
+			ErrInvalidTemplate, length, domain.FlowTemplateIDWidth)
+	}
+	if length := len([]rune(def.Name)); length > domain.TitleWidth {
+		return fmt.Errorf("%w: the template has a name of %d characters, the limit is %d",
+			ErrInvalidTemplate, length, domain.TitleWidth)
+	}
 	if len(def.Nodes) == 0 {
 		return fmt.Errorf("%w: template %q has no nodes", ErrInvalidTemplate, def.ID)
 	}
@@ -41,6 +52,12 @@ func ValidateTemplate(def domain.WorkflowDefinition) error {
 			return fmt.Errorf("%w: node %q has an id of %d characters, the limit is %d",
 				ErrInvalidTemplate, node.ID, length, domain.ReferenceIDWidth)
 		}
+		// The node name is frozen into the snapshot of the order that sits
+		// on the node; it lands in a column of a fixed width too.
+		if length := len([]rune(node.Name)); length > domain.TitleWidth {
+			return fmt.Errorf("%w: node %q has a name of %d characters, the limit is %d",
+				ErrInvalidTemplate, node.ID, length, domain.TitleWidth)
+		}
 		if _, dup := nodes[node.ID]; dup {
 			return fmt.Errorf("%w: node id %q is declared twice", ErrInvalidTemplate, node.ID)
 		}
@@ -55,6 +72,9 @@ func ValidateTemplate(def domain.WorkflowDefinition) error {
 		nodes[node.ID] = node
 	}
 	if err := validateEdges(def, nodes); err != nil {
+		return err
+	}
+	if err := validatePreviewContract(def.Preview); err != nil {
 		return err
 	}
 	if err := domain.ValidateWorkflowMetricStages(def); err != nil {
@@ -95,6 +115,12 @@ func validateNodeDeclarations(node domain.WorkflowNode) error {
 			return fmt.Errorf("%w: node %q declares acceptance %q, whose id is %d characters, the limit is %d",
 				ErrInvalidTemplate, node.ID, item.ID, length, domain.AcceptanceIDWidth)
 		}
+		// The title of the condition is frozen into the work order the
+		// template runs on; it lands in a column of a fixed width too.
+		if length := len([]rune(item.Title)); length > domain.TitleWidth {
+			return fmt.Errorf("%w: node %q declares acceptance %q, whose title is %d characters, the limit is %d",
+				ErrInvalidTemplate, node.ID, item.ID, length, domain.TitleWidth)
+		}
 		if acceptance[item.ID] {
 			return fmt.Errorf("%w: node %q declares acceptance %q twice", ErrInvalidTemplate, node.ID, item.ID)
 		}
@@ -108,6 +134,12 @@ func validateNodeDeclarations(node domain.WorkflowNode) error {
 		}
 		if strings.TrimSpace(ref.ID) == "" {
 			return fmt.Errorf("%w: node %q requires a resource without an id", ErrInvalidTemplate, node.ID)
+		}
+		// The resource id is bound to the work order at claim time; it
+		// lands in a column of a fixed width.
+		if length := len([]rune(ref.ID)); length > domain.ResourceIDWidth {
+			return fmt.Errorf("%w: node %q requires a resource %q, whose id is %d characters, the limit is %d",
+				ErrInvalidTemplate, node.ID, ref.ID, length, domain.ResourceIDWidth)
 		}
 	}
 	for _, gate := range node.Gates {
@@ -126,6 +158,28 @@ func validateNodeDeclarations(node domain.WorkflowNode) error {
 		default:
 			return fmt.Errorf("%w: gate %q on node %q has unknown mode %q", ErrInvalidTemplate, gate.ID, node.ID, gate.Mode)
 		}
+	}
+	return nil
+}
+
+// validatePreviewContract checks the preview contract a template may carry.
+// Its fields land in the columns of the work order's preview, so they have
+// to fit there, on every database.
+func validatePreviewContract(contract *domain.PreviewContract) error {
+	if contract == nil {
+		return nil
+	}
+	if length := len([]rune(contract.KindOrStatic())); length > domain.PreviewKindWidth {
+		return fmt.Errorf("%w: the preview contract has a kind of %d characters, the limit is %d",
+			ErrInvalidTemplate, length, domain.PreviewKindWidth)
+	}
+	if length := len([]rune(contract.SourceOrDefault())); length > domain.PreviewSourcePathWidth {
+		return fmt.Errorf("%w: the preview contract has a source path of %d characters, the limit is %d",
+			ErrInvalidTemplate, length, domain.PreviewSourcePathWidth)
+	}
+	if length := len([]rune(contract.Index())); length > domain.PreviewEntryFileWidth {
+		return fmt.Errorf("%w: the preview contract has an entry file of %d characters, the limit is %d",
+			ErrInvalidTemplate, length, domain.PreviewEntryFileWidth)
 	}
 	return nil
 }

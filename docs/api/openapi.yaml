@@ -117,8 +117,8 @@ paths:
             schema:
               type: object
               properties:
-                projectId: { type: string }
-                title: { type: string }
+                projectId: { type: string, maxLength: 128 }
+                title: { type: string, maxLength: 255 }
                 requirement: { type: string }
                 issueId: { type: string, maxLength: 64 }
                 parentIssueId: { type: string, maxLength: 64 }
@@ -207,7 +207,7 @@ paths:
                 acceptanceResults:
                   type: array
                   items: { $ref: "#/components/schemas/AcceptanceResult" }
-                title: { type: string, description: "Human edit, no action." }
+                title: { type: string, maxLength: 255, description: "Human edit, no action." }
                 requirement: { type: string, description: "Human edit, no action." }
                 acceptance:
                   type: array
@@ -253,6 +253,7 @@ paths:
                 expectedVersion: { type: integer }
                 claimant:
                   type: string
+                  maxLength: 128
                   description: "Human only: claim on behalf of, or hand over to, this login."
               required: [expectedVersion]
       responses:
@@ -719,7 +720,7 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string }
+                name: { type: string, maxLength: 128 }
       responses:
         "201":
           description: The minted token and its plaintext.
@@ -933,7 +934,7 @@ components:
       type: object
       properties:
         id: { type: string, maxLength: 64 }
-        title: { type: string }
+        title: { type: string, maxLength: 255 }
         required: { type: boolean }
       required: [id, title]
     AcceptanceResult:
@@ -969,9 +970,9 @@ components:
     WorkOrderOutput:
       type: object
       properties:
-        kind: { type: string, description: "pr, branch, file, link, report, ..." }
-        title: { type: string }
-        url: { type: string }
+        kind: { type: string, maxLength: 32, description: "pr, branch, file, link, report, ..." }
+        title: { type: string, maxLength: 255 }
+        url: { type: string, maxLength: 1024 }
       required: [kind, title]
     WorkOrderReview:
       type: object

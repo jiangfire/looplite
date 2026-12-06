@@ -33,12 +33,38 @@ var callerIDLimits = []struct {
 	width int
 }{
 	{"AcceptanceItem.id", "work_order_acceptance.id", domain.AcceptanceIDWidth},
+	{"AcceptanceItem.title", "work_order_acceptance.title", domain.TitleWidth},
 	{"AcceptanceResult.acceptanceId", "work_order_acceptance_results.acceptance_id", domain.AcceptanceIDWidth},
+	{"WorkOrderOutput.kind", "work_order_outputs.kind", domain.OutputKindWidth},
+	{"WorkOrderOutput.title", "work_order_outputs.title", domain.TitleWidth},
+	{"WorkOrderOutput.url", "work_order_outputs.url", domain.OutputURLWidth},
+	{"create_work_order.projectId", "work_orders.project_id", domain.ProjectIDWidth},
+	{"create_work_order.title", "work_orders.title", domain.TitleWidth},
 	{"create_work_order.issueId", "work_orders.issue_id", domain.ReferenceIDWidth},
 	{"create_work_order.parentIssueId", "work_orders.parent_issue_id", domain.ReferenceIDWidth},
 	{"create_work_order.sourceWorkOrderId", "work_orders.source_work_order_id", domain.ReferenceIDWidth},
 	{"create_work_order.flowTemplateId", "work_orders.flow_template_id", domain.FlowTemplateIDWidth},
+	{"update_work_order.title", "work_orders.title", domain.TitleWidth},
+	{"claim_work_order.claimant", "work_orders.claimed_by", domain.ClaimantWidth},
 	{"publish_resource.id", "resource_versions.resource_id", domain.ResourceIDWidth},
+	{"mint_token.name", "api_tokens.name", domain.TokenNameWidth},
+}
+
+// templateContentLimits are the widths of what a template carries: the
+// template gate (workflow.ValidateTemplate) refuses a longer value at
+// publish, so no contract parameter is involved — the columns and the
+// widths the gate enforces are held together here.
+var templateContentLimits = []struct {
+	column string
+	width  int
+}{
+	{"flow_template_versions.template_id", domain.FlowTemplateIDWidth},
+	{"flow_template_versions.name", domain.TitleWidth},
+	{"work_order_node_snapshots.name", domain.TitleWidth},
+	{"work_order_resources.resource_id", domain.ResourceIDWidth},
+	{"work_order_previews.kind", domain.PreviewKindWidth},
+	{"work_order_previews.source_path", domain.PreviewSourcePathWidth},
+	{"work_order_previews.entry_file", domain.PreviewEntryFileWidth},
 }
 
 // The contract must not promise a longer value than the column holds, and
@@ -104,6 +130,59 @@ func TestTheContractLimitsFitTheColumns(t *testing.T) {
 	// above is a limit nobody holds against the schema.
 	if count := countMaxLength(document); count != len(callerIDLimits) {
 		t.Errorf("the contract declares %d length limits, the table names %d", count, len(callerIDLimits))
+	}
+}
+
+// TestTheTemplateLimitsFitTheColumns holds the widths the template gate
+// enforces against the columns: what a template carries has no contract
+// parameter, but it lands in columns all the same, and the gate has to
+// refuse what a column cannot take.
+func TestTheTemplateLimitsFitTheColumns(t *testing.T) {
+	scripts, err := Scripts(DialectMySQL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := parseScripts(t, scripts)
+	sizes := modelColumnSizes(t)
+	for _, limit := range templateContentLimits {
+		table, column := splitBoundName(limit.column)
+		inScripts := false
+		for _, spec := range schema.tables {
+			if spec.name != table {
+				continue
+			}
+			spec := findColumn(spec, column)
+			if spec == nil {
+				continue
+			}
+			inScripts = true
+			capacity := capacityOf(spec.declared)
+			if capacity > 0 && capacity < limit.width {
+				t.Errorf("the column %q holds %d characters, the template gate enforces %d",
+					limit.column, capacity, limit.width)
+			}
+		}
+		if !inScripts {
+			t.Errorf("the template gate names the column %q, but no script declares it", limit.column)
+		}
+		inModels := false
+		for name, columns := range sizes {
+			if name != table {
+				continue
+			}
+			size, found := columns[column]
+			if !found {
+				continue
+			}
+			inModels = true
+			if size < limit.width {
+				t.Errorf("the row model declares the column %q %d characters, the template gate enforces %d",
+					limit.column, size, limit.width)
+			}
+		}
+		if !inModels {
+			t.Errorf("the template gate names the column %q, but no row model declares it", limit.column)
+		}
 	}
 }
 
