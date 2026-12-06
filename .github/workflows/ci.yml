@@ -163,6 +163,15 @@ jobs:
           LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
             LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
             go test ./migrations/ -run TestTheLiveDatabasesHoldTheSameSchema -v
+      - name: the id limits are the same on both databases
+        # The same request must get the same answer on SQLite and on MySQL:
+        # an id that does not fit the column it lands in is refused on both,
+        # an id at the limit is accepted on both.
+        run: |
+          LOOPLITE_DB_DSN="$RUNNER_TEMP/parity.db" "$RUNNER_TEMP/looplite" -migrate
+          LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
+            LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
+            go test ./internal/httpapi/ -run TestTheIDLimitsAreTheSameOnBothDatabases -v
       - name: the schema the service builds for itself is the schema the scripts install
         run: |
           LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \

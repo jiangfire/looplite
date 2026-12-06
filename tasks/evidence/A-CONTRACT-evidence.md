@@ -195,4 +195,63 @@ SQLite 上是 201、在 MySQL 上是 500 + 厂商原文（§1）。
 本卡只做监督裁决的那 8 列；上面这些**未修**，需要另一张卡（口径与本卡
 相同：上限要么拒要么不设，不设就是现状）。
 
-（步骤三待补。）
+## 3. 回归门（步骤三：两库同结果）
+
+### 3.1 门是什么
+
+**`internal/httpapi/id_limits_parity_test.go`**
+（`TestTheIDLimitsAreTheSameOnBothDatabases`）：门对着**两个真库**跑**同一
+个请求**，比它们说的话——不是各跑一遍看是不是 400，是把两边的状态码与
+**报文逐字**比。
+
+- 通道：现成的 `LOOPLITE_PARITY_SQLITE_DSN` / `LOOPLITE_PARITY_MYSQL_DSN`
+  （与 `migrations/live_parity_test.go` 同一对变量）。
+- 没有这两个变量就跳过：测试不自己造库。
+- 比的东西：状态码 + 两份拒答的报文（逐字）+ 落库的那个 id 的值。工单 id
+  与版本号不比——它们带着这一跑的时刻。
+
+**CI**：在 mysql job 里加了一步（`.github/workflows/ci.yml`），紧挨着
+「the schema of the two databases is the same」那一步，用同一批 DSN：
+
+```yaml
+      - name: the id limits are the same on both databases
+        run: |
+          LOOPLITE_DB_DSN="$RUNNER_TEMP/parity.db" "$RUNNER_TEMP/looplite" -migrate
+          LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
+            LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
+            go test ./internal/httpapi/ -run TestTheIDLimitsAreTheSameOnBothDatabases -v
+```
+
+CI workflow 的其它部分一个字没动。
+
+### 3.2 门跑的是什么（四条请求，两条库）
+
+| 请求 | 期望 | SQLite | MySQL 8.0.43 |
+|---|---|---|---|
+| 建单，acceptance id **65** 字符 | 400 + 那份报文 | 400 | 400 逐字相同 |
+| 建单，acceptance id **恰好 64** 字符 | 201 + 存下的 id | 201 | 201 逐字相同 |
+| 提交，acceptanceId **65** 字符 | 400 + 那份报文 | 400 | 400 逐字相同 |
+| 提交，acceptanceId **恰好 64** 字符 | 200（进人工关口） | 200 | 200 逐字相同 |
+
+两条「恰好等于上限」是卡上点名要的：**只测超长被拒会漏掉「上限写错把合法
+的 64 也拒了」**——门把这一半也钉住。
+
+### 3.3 怎么验的
+
+- **本机真库**：MySQL 8.0.43（端口 3399）+ SQLite，同一条命令，门通过
+  （`--- PASS: TestTheIDLimitsAreTheSameOnBothDatabases`）。
+- **变异**：把 httpapi create 里的拒绝删掉 → 门红：
+  `an acceptance id of 65 characters = 201 ..., want 400`（SQLite 收下、
+  MySQL 会 500——差异回来了，门抓住）。
+- **CI**：见 §3.1 的那一步，与「两个库的 schema 一样」同一个 job。
+
+### 3.4 收口状态
+
+- 步骤二提交 `88eefac` 的 CI run **47597809755** 三 job 全绿
+  （sqlite ✓ / mysql ✓ / compare ✓）。
+- 步骤三提交（回归门 + CI 那一步）见本节末的回填。
+
+> 版本口径同上：本卡的实测 MySQL 是 **8.0.43**，**与 8.0.43 实证一致**；
+> CI 的 `mysql:8` 是**浮动标签**，确切版本可能更高（8.4 系），本包不替它
+> 断言版本号。
+
