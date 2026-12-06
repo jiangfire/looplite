@@ -920,6 +920,157 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/issues:
+    get:
+      operationId: list_issues
+      summary: List requirement issues.
+      description: |
+        The requirement pool (plan D20, A5): the issues work orders come
+        from. Open to every caller — an agent looks up the issue its work
+        order carries out. Filters narrow by project, status and assignee.
+      parameters:
+        - { name: projectId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: assignee, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The issues that match, oldest last.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+                  total: { type: integer }
+                required: [issues, total]
+    post:
+      operationId: create_issue
+      summary: File a requirement issue. Browser sessions only.
+      description: |
+        Filing a requirement is everyday work, not platform configuration:
+        any signed-in human may file. The issue must name an existing
+        project — the same registry the work orders reference.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectId: { type: string, maxLength: 128 }
+                title: { type: string, maxLength: 255 }
+                description: { type: string }
+                assignee: { type: string, maxLength: 128 }
+              required: [projectId, title]
+      responses:
+        "201":
+          description: The issue was filed, open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  issue: { $ref: "#/components/schemas/Issue" }
+                required: [issue]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/issues/{id}:
+    get:
+      operationId: show_issue
+      summary: One issue with its thread and its timeline.
+      description: |
+        Returns the issue, its comments oldest first and its status events
+        oldest first. The actions array repeats the moves the current
+        status allows: open offers start and cancel, in_progress offers
+        done and cancel, done and cancelled offer nothing (A5: no reopen).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The issue.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  issue: { $ref: "#/components/schemas/Issue" }
+                  comments: { type: array, items: { $ref: "#/components/schemas/IssueComment" } }
+                  events: { type: array, items: { $ref: "#/components/schemas/IssueEvent" } }
+                required: [issue, comments, events]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: patch_issue
+      summary: Edit one issue or move its status. Browser sessions only.
+      description: |
+        One call either edits the writable fields or moves the status,
+        never both. The expectedVersion is the compare-and-swap guard: a
+        409 means the issue changed under the caller — re-read and retry.
+        A move is checked twice, by the handler and by the store inside
+        the same transaction as the status swap, so the timeline event and
+        the new status cannot drift apart. Reopening is not a legal move.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expectedVersion: { type: integer }
+                title: { type: string, maxLength: 255 }
+                description: { type: string }
+                assignee: { type: string, maxLength: 128, description: "An empty string clears the assignee." }
+                status: { type: string, description: "start (open → in_progress), done (in_progress → done) or cancel (open/in_progress → cancelled)." }
+              required: [expectedVersion]
+      responses:
+        "200":
+          description: The edited or moved issue.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  issue: { $ref: "#/components/schemas/Issue" }
+                required: [issue]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/issues/{id}/comments:
+    post:
+      operationId: add_issue_comment
+      summary: Join the thread of an issue. Browser sessions only.
+      description: Appends one comment; the author is the signed-in caller.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body: { type: string }
+              required: [body]
+      responses:
+        "201":
+          description: The comment was appended.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  comment: { $ref: "#/components/schemas/IssueComment" }
+                required: [comment]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/flow-templates:
     get:
       operationId: list_flow_templates
@@ -1398,6 +1549,44 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       required: [id, name]
+    Issue:
+      type: object
+      description: "One requirement of the pool (plan D20, A5): the why behind zero or more work orders. Its id is minted by the platform; number counts the issues of one project."
+      properties:
+        id: { type: string, description: Minted by the platform, never chosen by the caller. }
+        projectId: { type: string, maxLength: 128 }
+        number: { type: integer }
+        title: { type: string, maxLength: 255 }
+        description: { type: string }
+        status: { type: string, description: "open, in_progress, done or cancelled." }
+        assignee: { type: string, maxLength: 128 }
+        actions: { type: array, items: { type: string }, description: "The moves the current status allows." }
+        version: { type: integer, description: The compare-and-swap guard of edits and moves. }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, projectId, number, title, status]
+    IssueComment:
+      type: object
+      description: One message of an issue's thread.
+      properties:
+        id: { type: string }
+        issueId: { type: string }
+        author: { type: string, maxLength: 128 }
+        authorKind: { type: string, description: "human or agent." }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, issueId, author, body]
+    IssueEvent:
+      type: object
+      description: One entry of an issue's timeline. A5 records status moves only.
+      properties:
+        id: { type: string }
+        issueId: { type: string }
+        kind: { type: string }
+        actor: { type: string, maxLength: 128 }
+        detail: { type: string }
+        createdAt: { type: string, format: date-time }
+      required: [id, issueId, kind, createdAt]
     User:
       type: object
       description: "An account as the operations desk sees it (A5). It carries no secret: the credential lives sealed in its own table."

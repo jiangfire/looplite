@@ -273,6 +273,49 @@ type projectRow struct {
 
 func (projectRow) TableName() string { return "projects" }
 
+// issueRow is one entry of the requirement pool (plan D20, A5): what a
+// client needs, written by a person, worked out through work orders. The
+// version is the CAS guard of the human-driven state moves.
+type issueRow struct {
+	ID          string     `gorm:"column:id;primaryKey;size:64"`
+	ProjectID   string     `gorm:"column:project_id;index:idx_issues_project;size:128"`
+	Number      int        `gorm:"column:number"`
+	Title       string     `gorm:"column:title;size:255"`
+	Description string     `gorm:"column:description;type:longtext"`
+	Status      string     `gorm:"column:status;size:32"`
+	Assignee    string     `gorm:"column:assignee;size:128"`
+	Version     int64      `gorm:"column:version"`
+	Created     *time.Time `gorm:"column:created_at"`
+	Updated     *time.Time `gorm:"column:updated_at"`
+}
+
+func (issueRow) TableName() string { return "issues" }
+
+// issueCommentRow is one message in the discussion thread of an issue.
+type issueCommentRow struct {
+	ID         string     `gorm:"column:id;primaryKey;size:64"`
+	IssueID    string     `gorm:"column:issue_id;index:idx_issue_comments_issue;size:64"`
+	Author     string     `gorm:"column:author;size:128"`
+	AuthorKind string     `gorm:"column:author_kind;size:32"`
+	Body       string     `gorm:"column:body;type:longtext"`
+	Created    *time.Time `gorm:"column:created_at"`
+}
+
+func (issueCommentRow) TableName() string { return "issue_comments" }
+
+// issueEventRow is one line of the timeline of an issue: who moved it to
+// which status, when.
+type issueEventRow struct {
+	ID      string     `gorm:"column:id;primaryKey;size:64"`
+	IssueID string     `gorm:"column:issue_id;index:idx_issue_events_issue;size:64"`
+	Type    string     `gorm:"column:type;size:32"`
+	Actor   string     `gorm:"column:actor;size:128"`
+	Detail  string     `gorm:"column:detail;type:longtext"`
+	Created *time.Time `gorm:"column:created_at"`
+}
+
+func (issueEventRow) TableName() string { return "issue_events" }
+
 // scheduleRuleRow holds a rule that generates work orders on a schedule.
 type scheduleRuleRow struct {
 	ID             string     `gorm:"column:id;primaryKey;size:64"`
@@ -365,6 +408,9 @@ func allModels() []any {
 		workflowTemplateProposalRow{},
 		resourceVersionRow{},
 		projectRow{},
+		issueRow{},
+		issueCommentRow{},
+		issueEventRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

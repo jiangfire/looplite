@@ -784,6 +784,36 @@ func mintedIDRecipes() []mintedID {
 			},
 		},
 		{
+			column: "issues.id",
+			format: "issue-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/issues.go", token: `newCollabID("issue")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
+			column: "issue_comments.id",
+			format: "icomment-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/issues.go", token: `newCollabID("icomment")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
+			column: "issue_events.id",
+			format: "event-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/issues.go", token: `newCollabID("event")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
 			column: "preview_sessions.id",
 			format: "ps-%016x",
 			today:  []any{uint64(0x0123456789abcdef)},

@@ -36,6 +36,7 @@ type Server struct {
 	projects   *projectsHandlers
 	users      *usersHandlers
 	schedule   *scheduleHandlers
+	issues     *issuesHandlers
 	started    time.Time
 }
 
@@ -51,6 +52,7 @@ func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.
 	s.projects = newProjectsHandlers(store)
 	s.users = newUsersHandlers(store)
 	s.schedule = newScheduleHandlers(store)
+	s.issues = newIssuesHandlers(store)
 	return s.router()
 }
 
@@ -98,6 +100,18 @@ func (s *Server) router() *gin.Engine {
 	users.POST("", s.users.create)
 	users.PATCH("/:id", s.users.patch)
 	users.POST("/:id/password", s.users.resetPassword)
+
+	// The requirement routes (A5, plan D20): the pool the work orders come
+	// from. Reading it is for every caller — an agent looks up the issue its
+	// work order carries out. Filing, moving and commenting are everyday
+	// human work: they need a browser session, but no platform admin.
+	issues := api.Group("/issues", s.requireCaller)
+	issues.GET("", s.issues.list)
+	issues.GET("/:id", s.issues.show)
+	issues.POST("", s.requireHuman, s.issues.create)
+	issues.PATCH("/:id", s.requireHuman, s.issues.patch)
+	issues.POST("/:id/comments", s.requireHuman, s.issues.comment)
+
 	orders.POST("", s.workOrders.create)
 	orders.GET("/:id", s.workOrders.get)
 	orders.PATCH("/:id", s.workOrders.patch)

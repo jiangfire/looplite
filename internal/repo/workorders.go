@@ -211,6 +211,9 @@ type WorkOrderFilter struct {
 	Status         string
 	FlowTemplateID string
 	ClaimedBy      string
+	// IssueID restricts the listing to the work orders that carry out one
+	// issue (plan D20): the traceability panel of the issue page.
+	IssueID string
 	// IDs restricts the listing to the given work orders, e.g. the ones that
 	// mention a caller.
 	IDs   []string
@@ -232,6 +235,9 @@ func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.Wor
 	}
 	if claimedBy := strings.TrimSpace(filter.ClaimedBy); claimedBy != "" {
 		query = query.Where("claimed_by = ?", claimedBy)
+	}
+	if issueID := strings.TrimSpace(filter.IssueID); issueID != "" {
+		query = query.Where("issue_id = ?", issueID)
 	}
 	if filter.IDs != nil {
 		if len(filter.IDs) == 0 {

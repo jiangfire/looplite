@@ -40,6 +40,7 @@
     pool: '<path d="M4 13.5h4l1.6 2.5h4.8L16 13.5h4"/><path d="M5.2 5.5h13.6L20 13.5v3.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.4z"/>',
     projects: '<path d="M3.5 7a2 2 0 0 1 2-2h4.2l1.8 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 9.8h17"/>',
     users: '<circle cx="12" cy="8" r="3.6"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/><path d="M4.5 11.5a2.5 2.5 0 1 1 2-4.3M19.5 11.5a2.5 2.5 0 1 0-2-4.3"/>',
+    issues: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h3.5"/>',
     clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2.5"/>',
     resources: '<path d="M12 3.8 20 8l-8 4.2L4 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
     gate: '<path d="M12 3.6 19 6v5.4c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/>',
@@ -120,7 +121,7 @@
 
   const NAV = [
     ['board', '工单板', 'board'],
-    ['pool', '需求池', 'pool'],
+    ['pool', '需求池', 'issues'],
     ['projects', '项目', 'projects'],
     ['resources', '资源仓库', 'resources'],
     ['flow', '模板优化', 'refresh'],
@@ -154,6 +155,7 @@
     const routes = {
       board: () => viewBoard(),
       pool: () => viewPool(),
+      issues: () => viewIssue(parts[1]),
       projects: () => viewProjects(),
       users: () => viewUsers(),
       rules: () => viewRules(),
@@ -233,61 +235,77 @@
 
   // ---------- 需求池 ----------
 
+  // 需求状态与工单状态不同名：open 是「待处理」而不是「待认领」。
+  const ISSUE_STATUS = {
+    open: ['待处理', 'neutral'],
+    in_progress: ['进行中', 'info'],
+    done: ['已完成', 'success'],
+    cancelled: ['已取消', 'neutral'],
+  };
+
+  function issueBadge(status) {
+    const [label, tone] = ISSUE_STATUS[status] || [status, 'neutral'];
+    return `<span class="badge" data-tone="${esc(tone)}">${esc(label)}</span>`;
+  }
+
+  function issueRow(issue) {
+    return `<div class="row" role="link" tabindex="0" data-open-issue="${esc(issue.id)}">
+      <span class="num mono">${esc(issue.projectId)}#${esc(issue.number)}</span>
+      <span class="title">${esc(issue.title)}</span>
+      ${issueBadge(issue.status)}
+      <span class="meta hide-narrow">${esc(issue.assignee || '未指派')}</span>
+      <span class="meta">${fmtTime(issue.updatedAt)}</span>
+    </div>`;
+  }
+
+  function bindIssueRows(root) {
+    root.querySelectorAll('[data-open-issue]').forEach(rowEl => {
+      const open = () => { location.hash = `#/issues/${rowEl.dataset.openIssue}`; };
+      rowEl.addEventListener('click', open);
+      rowEl.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+    });
+  }
+
   async function viewPool() {
     document.title = '需求池 · LoopLite';
-    const [{ orders }, templateAnswer, projectAnswer] = await Promise.all([
-      api('GET', '/api/work-orders?status=open'),
-      api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+    const [{ issues }, projectAnswer] = await Promise.all([
+      api('GET', '/api/issues'),
       api('GET', '/api/projects').catch(() => ({ projects: [] })),
     ]);
-    const templates = templateAnswer.flowTemplates || [];
     const projects = projectAnswer.projects || [];
     view.innerHTML = `<div class="view">
-      ${pageHead('需求池', '待认领的工单。新建一条，或等定时规则到点生成。',
-        `<button class="btn primary" id="poolNew">${icon('plus', 15)} 新建工单</button>`)}
-      <div class="panel" id="poolFormPanel" hidden>
-        <div class="panel-head">新建工单<span class="hint">填流程模板时，验收条件以模板节点声明为准</span></div>
+      ${pageHead('需求池', '需求条目：工单要做的事在这里立项。点一行进详情，从详情派工单。',
+        `<button class="btn primary" id="issueNew">${icon('plus', 15)} 立需求</button>`)}
+      <div class="panel" id="issueFormPanel" hidden>
+        <div class="panel-head">立一条需求<span class="hint">需求是「为什么要做」；工单是「这次怎么做」</span></div>
         <div class="panel-body">
-          <form id="poolForm">
+          <form id="issueForm">
             <div class="form-grid">
-              <div class="field"><label for="fProject">项目</label><select class="input" id="fProject" required></select>
-              <div class="hint">工单归属到注册表里的一个项目；没有就先去「项目」页开一个。</div></div>
-              <div class="field"><label for="fTitle">标题</label><input class="input" id="fTitle" required maxlength="255"></div>
+              <div class="field"><label for="iProject">项目</label><select class="input" id="iProject" required></select>
+              <div class="hint">需求归属到注册表里的一个项目；没有就先去「项目」页开一个。</div></div>
+              <div class="field"><label for="iTitle">标题</label><input class="input" id="iTitle" required maxlength="255"></div>
             </div>
-            <div class="field"><label for="fRequirement">需求描述</label><textarea class="input" id="fRequirement"></textarea></div>
-            <div class="field"><label for="fTemplate">流程模板（可选）</label><select class="input" id="fTemplate">
-              <option value="">不套模板，手填验收条件</option>
-            </select>
-              <div class="hint">选定模板后，工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
-            <div class="field" id="fAcceptanceField"><label>验收条件（无模板时生效）</label>
-              <div id="fAcceptanceRows"></div>
-              <button class="btn sm" type="button" id="fAcceptanceAdd">${icon('plus', 13)} 加一条</button>
-            </div>
-            <p class="form-error" id="poolError" role="alert"></p>
+            <div class="field"><label for="iDesc">需求说明</label><textarea class="input" id="iDesc"></textarea></div>
+            <div class="field"><label for="iAssignee">负责人（可选）</label><input class="input" id="iAssignee" maxlength="128">
+              <div class="hint">填登录名；也可以之后在详情里指派。</div></div>
+            <p class="form-error" id="issueError" role="alert"></p>
             <div class="form-actions">
-              <button class="btn" type="button" id="poolCancel">取消</button>
-              <button class="btn primary" type="submit">创建</button>
+              <button class="btn" type="button" id="issueCancel">取消</button>
+              <button class="btn primary" type="submit">立项</button>
             </div>
           </form>
         </div>
       </div>
       <div class="panel rows">
-        ${orders.length ? orders.map(orderRow).join('') :
-          `<div class="empty"><div class="big">需求池是空的</div>点右上角「新建工单」派一条活。</div>`}
+        ${issues.length ? issues.map(issueRow).join('') :
+          `<div class="empty"><div class="big">需求池是空的</div>点右上角「立需求」，把要做的事记下来。</div>`}
       </div>
     </div>`;
-    bindOrderRows(view);
+    bindIssueRows(view);
 
-    const templateSelect = document.getElementById('fTemplate');
-    for (const tpl of templates) {
-      const option = document.createElement('option');
-      option.value = tpl.id;
-      const manual = (tpl.nodes || []).some(node => node.hasManualGate);
-      option.textContent = `${tpl.name || tpl.id} · v${tpl.version}${manual ? ' · 有人工关口' : ''}`;
-      templateSelect.appendChild(option);
-    }
-
-    const projectSelect = document.getElementById('fProject');
+    const projectSelect = document.getElementById('iProject');
     if (!projects.length) {
       const option = document.createElement('option');
       option.value = '';
@@ -302,28 +320,236 @@
       }
     }
 
-    const panel = document.getElementById('poolFormPanel');
-    document.getElementById('poolNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
-    document.getElementById('poolCancel').addEventListener('click', () => { panel.hidden = true; });
+    const panel = document.getElementById('issueFormPanel');
+    document.getElementById('issueNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('issueCancel').addEventListener('click', () => { panel.hidden = true; });
 
-    const rows = document.getElementById('fAcceptanceRows');
-    const addAcceptanceRow = () => {
-      const row = document.createElement('div');
-      row.className = 'accept-item';
-      row.innerHTML = `<span class="name"><input class="input" placeholder="验收条件标题" maxlength="255"></span>
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)">
-          <input type="checkbox"> 必过</label>
-        <button class="btn icon sm" type="button" title="删除" aria-label="删除">${icon('trash', 14)}</button>`;
-      row.querySelector('button').addEventListener('click', () => row.remove());
-      rows.appendChild(row);
-    };
-    document.getElementById('fAcceptanceAdd').addEventListener('click', addAcceptanceRow);
-
-    document.getElementById('poolForm').addEventListener('submit', async event => {
+    document.getElementById('issueForm').addEventListener('submit', async event => {
       event.preventDefault();
-      const errorLine = document.getElementById('poolError');
+      const errorLine = document.getElementById('issueError');
       errorLine.textContent = '';
-      const acceptance = [...rows.querySelectorAll('.accept-item')]
+      const body = {
+        projectId: document.getElementById('iProject').value.trim(),
+        title: document.getElementById('iTitle').value.trim(),
+        description: document.getElementById('iDesc').value,
+        assignee: document.getElementById('iAssignee').value.trim(),
+      };
+      try {
+        const created = await api('POST', '/api/issues', body);
+        location.hash = `#/issues/${created.issue.id}`;
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+  }
+
+  // ---------- 需求详情 ----------
+
+  async function viewIssue(id) {
+    document.title = '需求 · LoopLite';
+    if (!id) { location.hash = '#/pool'; return; }
+    const [detail, projectAnswer, templateAnswer] = await Promise.all([
+      api('GET', `/api/issues/${encodeURIComponent(id)}`),
+      api('GET', '/api/projects').catch(() => ({ projects: [] })),
+      api('GET', '/api/flow-templates').catch(() => ({ flowTemplates: [] })),
+    ]);
+    const issue = detail.issue;
+    const projects = projectAnswer.projects || [];
+    const templates = templateAnswer.flowTemplates || [];
+    const related = (await api('GET', `/api/work-orders?issueId=${encodeURIComponent(issue.id)}`)).orders || [];
+    const actions = issue.actions || [];
+    const actionLabels = { start: '开始处理', done: '标记完成', cancel: '取消需求' };
+    view.innerHTML = `<div class="view">
+      ${pageHead(`${esc(issue.projectId)} #${issue.number} · ${esc(issue.title)}`, '需求详情：状态流转、讨论与派生工单。')}
+      <div class="grid-2">
+        <div>
+          <div class="panel">
+            <div class="panel-head">需求 ${issueBadge(issue.status)}<span class="hint">版本 v${issue.version}</span></div>
+            <div class="panel-body">
+              <div class="kv"><div class="k">说明</div><div class="v pre">${esc(issue.description || '—')}</div></div>
+              <div class="kv"><div class="k">负责人</div><div class="v">${esc(issue.assignee || '未指派')}</div></div>
+              <div class="kv"><div class="k">创建</div><div class="v">${fmtTime(issue.createdAt)}</div></div>
+              <div class="kv"><div class="k">更新</div><div class="v">${fmtTime(issue.updatedAt)}</div></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">流转<span class="hint">一次只走一步；没有重开</span></div>
+            <div class="panel-body actions-row">
+              ${actions.map(a => `<button class="btn" data-issue-action="${esc(a)}">${actionLabels[a] || a}</button>`).join('') ||
+                `<span class="hint">终态需求不再流转。</span>`}
+              <button class="btn" id="issueEditToggle">改写</button>
+            </div>
+          </div>
+          <div class="panel" id="issueEditPanel" hidden>
+            <div class="panel-head">改写需求</div>
+            <div class="panel-body">
+              <form id="issueEditForm">
+                <div class="field"><label for="eTitle">标题</label><input class="input" id="eTitle" maxlength="255"></div>
+                <div class="field"><label for="eDesc">说明</label><textarea class="input" id="eDesc"></textarea></div>
+                <div class="field"><label for="eAssignee">负责人（留空即清空）</label><input class="input" id="eAssignee" maxlength="128"></div>
+                <p class="form-error" id="issueEditError" role="alert"></p>
+                <div class="form-actions">
+                  <button class="btn" type="button" id="issueEditCancel">取消</button>
+                  <button class="btn primary" type="submit">保存</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">讨论</div>
+            <div class="panel-body">
+              <div class="comments">${detail.comments.length ? detail.comments.map(c =>
+                `<div class="comment"><div class="head"><b>${esc(c.author)}</b><span class="hint">${fmtTime(c.createdAt)}</span></div><div class="body pre">${esc(c.body)}</div></div>`).join('') :
+                '<div class="hint">还没有人说话。</div>'}</div>
+              <form id="issueCommentForm">
+                <div class="field"><textarea class="input" id="cBody" placeholder="写点想法，@登录名 可以点名" required></textarea></div>
+                <div class="form-actions"><button class="btn primary" type="submit">发言</button></div>
+                <p class="form-error" id="issueCommentError" role="alert"></p>
+              </form>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="panel">
+            <div class="panel-head">时间线</div>
+            <div class="panel-body">
+              ${detail.events.length ? detail.events.map(e =>
+                `<div class="event"><span class="mono">${fmtTime(e.createdAt)}</span> <b>${esc(e.actor || '系统')}</b> ${esc(e.detail)}</div>`).join('') :
+                '<div class="hint">还没有流转记录。</div>'}
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">派生工单<span class="hint">工单从这里出发，自动带上本需求</span></div>
+            <div class="panel-body">
+              ${related.length ? related.map(orderRow).join('') : '<div class="hint">还没有工单认领这个需求。</div>'}
+              <button class="btn primary" id="orderFromIssue">${icon('plus', 14)} 派工单</button>
+            </div>
+          </div>
+          <div class="panel" id="orderFormPanel" hidden>
+            <div class="panel-head">新建工单<span class="hint">验收条件以模板节点声明为准</span></div>
+            <div class="panel-body">
+              <form id="orderForm">
+                <div class="form-grid">
+                  <div class="field"><label for="fProject">项目</label><select class="input" id="fProject" required></select></div>
+                  <div class="field"><label for="fTitle">标题</label><input class="input" id="fTitle" required maxlength="255"></div>
+                </div>
+                <div class="field"><label for="fRequirement">需求描述</label><textarea class="input" id="fRequirement"></textarea></div>
+                <div class="field"><label for="fTemplate">流程模板（可选）</label><select class="input" id="fTemplate">
+                  <option value="">不套模板，手填验收条件</option>
+                </select>
+                  <div class="hint">选定模板后，工单锁定模板当前版本，验收条件取各节点声明的并集。</div></div>
+                <div class="field" id="fAcceptanceField"><label>验收条件（无模板时生效）</label>
+                  <div id="fAcceptanceRows"></div>
+                  <button class="btn sm" type="button" id="fAcceptanceAdd">${icon('plus', 13)} 加一条</button>
+                </div>
+                <p class="form-error" id="orderError" role="alert"></p>
+                <div class="form-actions">
+                  <button class="btn" type="button" id="orderCancel">取消</button>
+                  <button class="btn primary" type="submit">创建</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+    bindOrderRows(view);
+
+    // 按钮带的是动作名，线上要的是目标状态；一次只走一步。
+    const actionTargets = { start: 'in_progress', done: 'done', cancel: 'cancelled' };
+    const act = (name) => api('PATCH', `/api/issues/${encodeURIComponent(issue.id)}`,
+      { expectedVersion: issue.version, status: actionTargets[name] || name })
+      .then(() => viewIssue(id))
+      .catch(err => showError(err));
+    view.querySelectorAll('[data-issue-action]').forEach(btn =>
+      btn.addEventListener('click', () => act(btn.dataset.issueAction)));
+
+    // —— 改写 ——
+    document.getElementById('issueEditToggle').addEventListener('click', () => {
+      const panel = document.getElementById('issueEditPanel');
+      if (panel.hidden) {
+        document.getElementById('eTitle').value = issue.title;
+        document.getElementById('eDesc').value = issue.description || '';
+        document.getElementById('eAssignee').value = issue.assignee || '';
+      }
+      panel.hidden = !panel.hidden;
+    });
+    document.getElementById('issueEditCancel').addEventListener('click',
+      () => { document.getElementById('issueEditPanel').hidden = true; });
+    document.getElementById('issueEditForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('issueEditError');
+      errorLine.textContent = '';
+      try {
+        await api('PATCH', `/api/issues/${encodeURIComponent(issue.id)}`, {
+          expectedVersion: issue.version,
+          title: document.getElementById('eTitle').value.trim(),
+          description: document.getElementById('eDesc').value,
+          assignee: document.getElementById('eAssignee').value.trim(),
+        });
+        viewIssue(id);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+
+    // —— 讨论 ——
+    document.getElementById('issueCommentForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('issueCommentError');
+      errorLine.textContent = '';
+      try {
+        await api('POST', `/api/issues/${encodeURIComponent(issue.id)}/comments`,
+          { body: document.getElementById('cBody').value });
+        viewIssue(id);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+
+    // —— 派工单 ——
+    document.getElementById('orderFromIssue').addEventListener('click', () => {
+      const panel = document.getElementById('orderFormPanel');
+      if (panel.hidden) {
+        const projectSelect = document.getElementById('fProject');
+        for (const project of projects) {
+          const option = document.createElement('option');
+          option.value = project.id;
+          option.textContent = `${project.name}（${project.id}）`;
+          if (project.id === issue.projectId) option.selected = true;
+          projectSelect.appendChild(option);
+        }
+        document.getElementById('fTitle').value = issue.title;
+        document.getElementById('fRequirement').value = issue.description || '';
+        const templateSelect = document.getElementById('fTemplate');
+        for (const tpl of templates) {
+          const option = document.createElement('option');
+          option.value = tpl.id;
+          const manual = (tpl.nodes || []).some(node => node.hasManualGate);
+          option.textContent = `${tpl.name || tpl.id} · v${tpl.version}${manual ? ' · 有人工关口' : ''}`;
+          templateSelect.appendChild(option);
+        }
+        const rows = document.getElementById('fAcceptanceRows');
+        document.getElementById('fAcceptanceAdd').addEventListener('click', () => {
+          const row = document.createElement('div');
+          row.className = 'accept-item';
+          row.innerHTML = `<span class="name"><input class="input" placeholder="验收条件标题" maxlength="255"></span>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)">
+              <input type="checkbox"> 必过</label>
+            <button class="btn icon sm" type="button" title="删除" aria-label="删除">${icon('trash', 14)}</button>`;
+          row.querySelector('button').addEventListener('click', () => row.remove());
+          rows.appendChild(row);
+        });
+      }
+      panel.hidden = !panel.hidden;
+    });
+    document.getElementById('orderCancel').addEventListener('click',
+      () => { document.getElementById('orderFormPanel').hidden = true; });
+    document.getElementById('orderForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('orderError');
+      errorLine.textContent = '';
+      const acceptance = [...document.getElementById('fAcceptanceRows').querySelectorAll('.accept-item')]
         .map((rowEl, index) => ({
           id: `a${index + 1}`,
           title: rowEl.querySelector('input.input').value.trim(),
@@ -334,6 +560,7 @@
         projectId: document.getElementById('fProject').value.trim(),
         title: document.getElementById('fTitle').value.trim(),
         requirement: document.getElementById('fRequirement').value,
+        issueId: issue.id,
         flowTemplateId: document.getElementById('fTemplate').value.trim(),
       };
       if (acceptance.length && !body.flowTemplateId) body.acceptance = acceptance;

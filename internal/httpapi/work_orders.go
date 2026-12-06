@@ -50,6 +50,7 @@ func (h *workOrdersHandlers) list(c *gin.Context) {
 		ProjectID:      c.Query("projectId"),
 		Status:         c.Query("status"),
 		FlowTemplateID: c.Query("flowTemplateId"),
+		IssueID:        c.Query("issueId"),
 	}
 	if truthy(c.Query("assignedToMe")) {
 		filter.ClaimedBy = who.LoginName

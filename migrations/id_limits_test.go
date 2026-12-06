@@ -74,6 +74,16 @@ var callerIDLimits = []struct {
 	{"update_schedule_rule.projectId", "schedule_rules.project_id", domain.ProjectIDWidth},
 	{"update_schedule_rule.flowTemplateId", "schedule_rules.flow_template_id", domain.FlowTemplateIDWidth},
 	{"update_schedule_rule.title", "schedule_rules.title", domain.TitleWidth},
+	{"Issue.projectId", "issues.project_id", domain.ProjectIDWidth},
+	{"Issue.title", "issues.title", domain.TitleWidth},
+	{"Issue.assignee", "issues.assignee", domain.LoginNameWidth},
+	{"IssueComment.author", "issue_comments.author", domain.LoginNameWidth},
+	{"IssueEvent.actor", "issue_events.actor", domain.LoginNameWidth},
+	{"create_issue.projectId", "issues.project_id", domain.ProjectIDWidth},
+	{"create_issue.title", "issues.title", domain.TitleWidth},
+	{"create_issue.assignee", "issues.assignee", domain.LoginNameWidth},
+	{"patch_issue.title", "issues.title", domain.TitleWidth},
+	{"patch_issue.assignee", "issues.assignee", domain.LoginNameWidth},
 }
 
 // templateContentLimits are the widths of what a template carries: the
