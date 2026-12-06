@@ -160,6 +160,7 @@ SQLite 上是 201、在 MySQL 上是 500 + 厂商原文（§1）。
 | 删掉 httpapi create 里的拒绝 | 行为门红：超长 id 变 201/404（`want 400`） |
 | 契约里的 `issueId` 改成 128 | 契约门红：`the contract limits the field "create_work_order.issueId" to 128 characters, the platform enforces 64` |
 | 代码里的 `ReferenceIDWidth` 改成 128 | 契约门红：`the column "work_orders.issue_id" holds 64 characters, the contract limits the field ... to 128` |
+| 脚本里 `work_orders.issue_id` 改成 `varchar(16)` | 契约门红：`the column "work_orders.issue_id" holds 16 characters, the contract limits the field "create_work_order.issueId" to 64`（**列的一侧被改窄也会红**——门盯的是契约、代码、列三方一致，不只是代码对不对） |
 
 **本机真库实测**（`shape2.sh`，真二进制、真登录、真 token；MySQL 8.0.43
 端口 3399 与 SQLite 各跑一遍）：
