@@ -109,6 +109,41 @@ func TestAnAccountIsOpenedThroughTheSealedPath(t *testing.T) {
 	}
 }
 
+func TestAnOldSessionDiesWithTheAccount(t *testing.T) {
+	router, store := newTestRouter(t)
+	boss := adminClient(t, router, store, "boss")
+	worker := humanClient(t, router, store, "worker")
+
+	// The fresh session works.
+	if status, _ := worker.do(http.MethodGet, "/api/work-orders", nil); status != http.StatusOK {
+		t.Fatalf("a fresh session reads the board = %d", status)
+	}
+	status, answer := boss.do(http.MethodGet, "/api/users", nil)
+	if status != http.StatusOK {
+		t.Fatalf("the roster = %d %v", status, answer)
+	}
+	var workerID int
+	for _, entry := range answer["users"].([]any) {
+		u := entry.(map[string]any)
+		if u["loginName"] == "worker" {
+			workerID = int(u["id"].(float64))
+		}
+	}
+	status, _ = boss.do(http.MethodPatch, fmt.Sprintf("/api/users/%d", workerID),
+		map[string]any{"disabled": true})
+	if status != http.StatusOK {
+		t.Fatalf("disable = %d", status)
+	}
+
+	// The old cookie no longer opens anything. The session is a signed
+	// name, not a live grant: caller resolution re-reads the row, so the
+	// account is refused exactly like on the token side.
+	status, _ = worker.do(http.MethodGet, "/api/work-orders", nil)
+	if status != http.StatusUnauthorized {
+		t.Fatalf("a disabled account's old session reads the board = %d, want 401", status)
+	}
+}
+
 func TestDisableAnAccount(t *testing.T) {
 	router, store := newTestRouter(t)
 	boss := adminClient(t, router, store, "boss")

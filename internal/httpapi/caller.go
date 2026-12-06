@@ -107,7 +107,14 @@ func (s *Server) resolveCaller(c *gin.Context) (caller, bool) {
 		if user.IsGuest {
 			return caller{}, false
 		}
-		return caller{UserID: user.ID, LoginName: user.LoginName, Human: true}, true
+		// The session cookie is a signed name, not a live grant: re-read
+		// the row so a disabled account's existing browser session dies
+		// with the account (the token branch checks the same way).
+		row, found := s.repo.User(user.ID)
+		if !found || row.Disabled() {
+			return caller{}, false
+		}
+		return caller{UserID: row.ID, LoginName: row.LoginName, Human: true}, true
 	}
 	return caller{}, false
 }
