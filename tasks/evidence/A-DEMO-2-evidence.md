@@ -35,6 +35,11 @@ findings=`[acceptance_grew:5->6, no_baseline_history]`——验收 5→6，正�
 
 两条提案均起草于 v1（未采纳任何一条，见 §6 说明）。
 
+> 读法注记（监督 msg_fa5a05864127）：种子 v1 的手写 JSON 省略
+> position/maxAttempts/maxReworks 等键，平台重 marshal 的草稿把它们写成
+> 显式零值——缺席键与显式零值解析后是同一个 Go 零值，**语义零差异，
+> 不计为改动**。拿裸 JSON diff 读会报出十余处伪差异，勿踩。
+
 **提案一草稿**：节点集不变；6 处措辞改写、零结构改动——
 
 ```
