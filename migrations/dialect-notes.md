@@ -89,8 +89,12 @@ httpapi 入口按同一上限拒(400 + 调用方写的字段名 + 上限,**不�
 `migrations/id_limits_test.go`(契约 ↔ 代码 ↔ 列宽),证据见
 `tasks/evidence/A-CONTRACT-evidence.md`。
 
-还没有收口的是**非 id 的字符串**:工单标题(255)、`projectId`(128)、验收条件
-的标题(255)、产出的 kind/title/url(32/255/1024)、模板节点要求的资源 id(128)、
-令牌的名字(128)、提案指向的模板 id(128)——它们同样落在有宽度的列上,同样会
-让两库给出不同的结果,本卡未修。**清单以 A-CONTRACT 卡的 §2.6 为准**,那
-里是全表;这一段只是指针,两处清单不各改各的。
+非 id 的字符串**也已由 A-CONTRACT-2 卡收口(2026-12-06):调用方直给的
+(projectId、工单标题、验收条件标题、产出 kind/title/url、认领人 claimant、
+令牌名字)在契约里补了 maxLength、入口按同一上限拒;模板携带的(模板 id/名
+字、节点名字、节点验收标题、要求资源 id、预览契约的 kind/sourcePath/
+indexFile)在模板发布的关口拒;提案的 template_id 是引用型(先匹配到模板才
+写,超长的两库都 404)不设校验。推导判为调用方不可达的三组(schedule_rules
+全表、users 全表、预览网关的 backend_url)保持现状不设。**清单与逐字段落
+点以 `tasks/evidence/A-CONTRACT-2-evidence.md` 为准**,这一段只是指针,两
+处清单不各改各的。
