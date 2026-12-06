@@ -63,8 +63,16 @@ func TestTheBusinessChainOnARealDatabase(t *testing.T) {
 	}
 	store := openChainStore(t, dsn)
 	createAccount(t, store, chainLogin, chainPassword)
-	if err := store.PutProject(domain.Project{ID: "chain", Name: "the chain"}); err != nil {
-		t.Fatal(err)
+	// The binary chain of the same job (ci/chain.sh) rides on this database
+	// and mints its work order in the project "chain-binary": the projects,
+	// like the account, are prerequisites the Go test puts in place.
+	for _, project := range []domain.Project{
+		{ID: "chain", Name: "the chain"},
+		{ID: "chain-binary", Name: "the chain of the shipped binary"},
+	} {
+		if err := store.PutProject(project); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	server := httptestServer(t, store)
