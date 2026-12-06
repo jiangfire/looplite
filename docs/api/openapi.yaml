@@ -622,6 +622,143 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/users:
+    get:
+      operationId: list_users
+      summary: List the accounts. Platform admins only, humans only.
+      description: |
+        The roster the operations desk manages (A5): who the platform
+        employs, which of them hold the platform-admin role and which are
+        disabled. The routes of this section never answer to an API token
+        — the MCP exit does not see them.
+      responses:
+        "200":
+          description: The roster.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: "#/components/schemas/User" }
+                  total: { type: integer }
+                required: [users, total]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: create_user
+      summary: Open an account. Platform admins only, humans only.
+      description: |
+        The platform has no self-service signup: an account exists because
+        an admin opened it and handed the initial password over out of
+        band. The password lands sealed through the same credential path
+        the login route checks against; it is never stored or logged in
+        the clear. It is bounded to 256 bytes, as the login route bounds it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                loginName: { type: string, maxLength: 128 }
+                staffId: { type: integer }
+                chineseName: { type: string, maxLength: 128 }
+                deptId: { type: integer }
+                deptName: { type: string, maxLength: 128 }
+                password:
+                  type: string
+                  writeOnly: true
+                  description: The initial credential; at most 256 bytes.
+                platformAdmin:
+                  type: boolean
+                  description: Grant the platform-admin role.
+              required: [loginName, chineseName, password]
+      responses:
+        "201":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                required: [user]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/users/{id}:
+    patch:
+      operationId: set_account_disabled
+      summary: Disable or re-enable an account. Platform admins only, humans only.
+      description: |
+        A disabled account keeps its rows and its history: disabled_at and
+        disabled_by record who pulled the key. The login route and the
+        token side both refuse a disabled account. An admin cannot disable
+        their own account, so the last key cannot fall into the lock.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                disabled: { type: boolean }
+              required: [disabled]
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                required: [user]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/users/{id}/password:
+    post:
+      operationId: reset_user_password
+      summary: Reset an account password. Platform admins only, humans only.
+      description: |
+        The new password lands sealed through the same credential path the
+        login route checks against; the old credential is replaced, not
+        kept. It is bounded to 256 bytes, as the login route bounds it.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                  writeOnly: true
+                  description: At most 256 bytes.
+              required: [password]
+      responses:
+        "200":
+          description: The credential was replaced.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                required: [ok]
+        "400": { $ref: "#/components/responses/Invalid" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/flow-templates:
     get:
       operationId: list_flow_templates
@@ -1100,3 +1237,20 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       required: [id, name]
+    User:
+      type: object
+      description: "An account as the operations desk sees it (A5). It carries no secret: the credential lives sealed in its own table."
+      properties:
+        id: { type: integer }
+        staffId: { type: integer }
+        loginName: { type: string, maxLength: 128 }
+        chineseName: { type: string, maxLength: 128 }
+        deptId: { type: integer }
+        deptName: { type: string, maxLength: 128 }
+        platformRole: { type: string, description: "admin or empty." }
+        isPlatformAdmin: { type: boolean }
+        disabledAt: { type: string, format: date-time, nullable: true }
+        disabledBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+      required: [id, loginName, chineseName]

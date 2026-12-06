@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"looplite/internal/apperr"
-	"looplite/internal/domain"
 
 	"github.com/gin-gonic/gin"
 )
@@ -75,8 +74,9 @@ func (s *Server) requirePlatformAdmin(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	user, found := s.repo.User(who.UserID)
-	if !found || !domain.IsPlatformAdmin(user) {
+	// IsPlatformAdmin honors the environment allowlist first, so an
+	// operator named there keeps the keys even when the row lost its role.
+	if !s.repo.IsPlatformAdmin(who.LoginName) {
 		fail(c, apperr.New(apperr.Forbidden, "this route answers to a platform admin"))
 		c.Abort()
 		return

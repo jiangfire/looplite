@@ -53,6 +53,12 @@ var callerIDLimits = []struct {
 	{"create_project.id", "projects.id", domain.ProjectIDWidth},
 	{"create_project.name", "projects.name", domain.TitleWidth},
 	{"rename_project.name", "projects.name", domain.TitleWidth},
+	{"User.loginName", "users.login_name", domain.LoginNameWidth},
+	{"User.chineseName", "users.chinese_name", domain.LoginNameWidth},
+	{"User.deptName", "users.dept_name", domain.LoginNameWidth},
+	{"create_user.loginName", "users.login_name", domain.LoginNameWidth},
+	{"create_user.chineseName", "users.chinese_name", domain.LoginNameWidth},
+	{"create_user.deptName", "users.dept_name", domain.LoginNameWidth},
 }
 
 // templateContentLimits are the widths of what a template carries: the

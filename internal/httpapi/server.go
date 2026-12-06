@@ -34,6 +34,7 @@ type Server struct {
 	tokens     *tokenHandlers
 	flow       *flowHandlers
 	projects   *projectsHandlers
+	users      *usersHandlers
 	started    time.Time
 }
 
@@ -47,6 +48,7 @@ func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.
 	s.tokens = newTokenHandlers(store)
 	s.flow = newFlowHandlers(store, client)
 	s.projects = newProjectsHandlers(store)
+	s.users = newUsersHandlers(store)
 	return s.router()
 }
 
@@ -76,6 +78,16 @@ func (s *Server) router() *gin.Engine {
 	projects.GET("", s.projects.list)
 	projects.POST("", s.requireHuman, s.requirePlatformAdmin, s.projects.create)
 	projects.PATCH("/:id", s.requireHuman, s.requirePlatformAdmin, s.projects.patch)
+
+	// The account routes (A5): opening an account, resetting its credential
+	// and disabling it are operations-desk actions — a platform admin on a
+	// browser session, never a token, never the MCP exit. The roster answers
+	// to the same key: it is who the platform employs.
+	users := api.Group("/users", s.requireHuman, s.requirePlatformAdmin)
+	users.GET("", s.users.list)
+	users.POST("", s.users.create)
+	users.PATCH("/:id", s.users.patch)
+	users.POST("/:id/password", s.users.resetPassword)
 	orders.POST("", s.workOrders.create)
 	orders.GET("/:id", s.workOrders.get)
 	orders.PATCH("/:id", s.workOrders.patch)

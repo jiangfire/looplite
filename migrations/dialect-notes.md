@@ -28,6 +28,7 @@
 | `preview_sessions.id` | 19 | 19 | `ps-%016x` | `ps-` 加 8 字节随机数的十六进制,恒 16 位十六进制,加前缀 19 字符。长度由算法定死,不会变长,下界就是 19 |
 | `login_name` | 128 | — | — | 工号或账号,被唯一索引;与中文名同一个口径 |
 | `chinese_name` | 128 | — | — | 中文名,与账号共用唯一索引的口径 |
+| `dept_name` | 128 | — | — | 部门名,调用方直给(A5 账号路由);契约 maxLength 128,入口拒 |
 | `author` | 128 | — | — | 登录名(`Author: who.LoginName`) |
 | `claimed_by` | 128 | — | — | 登录名,或请求里给的 claimant |
 | `actor` | 128 | — | — | 登录名或 agent 名,与登录名同宽 |
@@ -102,5 +103,6 @@ indexFile)在模板发布的关口拒;提案的 template_id 是引用型(先匹�
 处清单不各改各的。
 
 A5 卡(2026-12-06)给上面判「调用方不可达」的两组开了 HTTP 入口:projects
-(上表两行)是新增的调用方直给字符串;users 与 schedule_rules 的入口在各自
-的路由落地时按同一契约补限长。
+(上表两行)与账号路由(loginName/chineseName/deptName,对应上面 login_name
+族;密码不落列,入口按登录路由同一口径 256 字节拒)已按同一契约补限长;
+schedule_rules 的入口在它的路由落地时照此补。

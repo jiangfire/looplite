@@ -36,6 +36,7 @@
     board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7.5" rx="1.4"/>',
     pool: '<path d="M4 13.5h4l1.6 2.5h4.8L16 13.5h4"/><path d="M5.2 5.5h13.6L20 13.5v3.4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3.4z"/>',
     projects: '<path d="M3.5 7a2 2 0 0 1 2-2h4.2l1.8 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M3.5 9.8h17"/>',
+    users: '<circle cx="12" cy="8" r="3.6"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/><path d="M4.5 11.5a2.5 2.5 0 1 1 2-4.3M19.5 11.5a2.5 2.5 0 1 0-2-4.3"/>',
     resources: '<path d="M12 3.8 20 8l-8 4.2L4 8z"/><path d="m4 12.2 8 4.2 8-4.2"/><path d="m4 16.2 8 4.2 8-4.2"/>',
     gate: '<path d="M12 3.6 19 6v5.4c0 4.5-3 7.9-7 9-4-1.1-7-4.5-7-9V6z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/>',
     tokens: '<circle cx="8" cy="14.5" r="3.6"/><path d="M11 11.5 20 3m-3.5 3.5 2.6 2.6M14 9l2.4 2.4"/>',
@@ -124,7 +125,9 @@
   ];
 
   function renderRail(active) {
-    rail.innerHTML = NAV.map(([key, label, glyph]) =>
+    // 账号是运营台的一页：只有平台管理员看到入口。
+    const items = (me && me.isPlatformAdmin) ? NAV.concat([['users', '账号', 'users']]) : NAV;
+    rail.innerHTML = items.map(([key, label, glyph]) =>
       `<a class="rail-btn" href="#/${key}" data-nav="${key}" title="${label}" aria-label="${label}"` +
       `${active === key ? ' aria-current="page"' : ''}>${icon(glyph)}</a>`).join('') +
       `<span class="spacer"></span>` +
@@ -148,6 +151,7 @@
       board: () => viewBoard(),
       pool: () => viewPool(),
       projects: () => viewProjects(),
+      users: () => viewUsers(),
       orders: () => viewOrder(parts[1]),
       resources: () => parts[1] ? viewResource(parts[1], parts[2]) : viewResources(),
       flow: () => viewFlow(),
@@ -400,6 +404,98 @@
       api('PATCH', `/api/projects/${encodeURIComponent(id)}`, { name: trimmed })
         .then(() => viewProjects().catch(showError))
         .catch(showError);
+    }));
+  }
+
+  // ---------- 账号 ----------
+
+  async function viewUsers() {
+    document.title = '账号 · LoopLite';
+    if (!me || !me.isPlatformAdmin) {
+      view.innerHTML = `<div class="view">
+        ${pageHead('账号', '运营台的账号管理。')}
+        <div class="panel"><div class="empty"><div class="big">仅平台管理员</div>开账号、重置密码、停用账号都归运营台管。</div></div>
+      </div>`;
+      return;
+    }
+    const { users } = await api('GET', '/api/users');
+    const rows = users.map(u => {
+      const disabled = !!u.disabledAt;
+      return `<div class="row">
+        <span class="title">${esc(u.chineseName || u.loginName)}${u.isPlatformAdmin ? ' <span class="badge" data-tone="info">管理员</span>' : ''}</span>
+        <span class="meta mono">${esc(u.loginName)}</span>
+        <span class="meta hide-narrow">${u.staffId ? esc(String(u.staffId)) : '—'}</span>
+        <span class="meta hide-narrow">${esc(u.deptName || '—')}</span>
+        ${disabled ? '<span class="badge" data-tone="warn">已停用</span>' : '<span class="badge" data-tone="success">正常</span>'}
+        <span class="meta">${fmtTime(u.createdAt)}</span>
+        <button class="btn sm" data-reset="${u.id}" data-login="${esc(u.loginName)}">重置密码</button>
+        <button class="btn sm" data-toggle-disabled="${u.id}" data-disabled="${disabled}" data-login="${esc(u.loginName)}">${disabled ? '启用' : '停用'}</button>
+      </div>`;
+    }).join('');
+    view.innerHTML = `<div class="view">
+      ${pageHead('账号', '开账号、重置密码、停用。密码走封存路径，明文不落库不落日志。', `<button class="btn primary" id="userNew">${icon('plus', 15)} 开账号</button>`)}
+      <div class="panel" id="userFormPanel" hidden>
+        <div class="panel-head">开账号<span class="hint">初始密码交给本人；平台没有自助注册</span></div>
+        <div class="panel-body">
+          <form id="userForm">
+            <div class="form-grid">
+              <div class="field"><label for="uLogin">登录名</label><input class="input" id="uLogin" required maxlength="128"></div>
+              <div class="field"><label for="uName">中文名</label><input class="input" id="uName" required maxlength="128"></div>
+              <div class="field"><label for="uStaff">工号</label><input class="input" id="uStaff" type="number" min="0"></div>
+              <div class="field"><label for="uDept">部门</label><input class="input" id="uDept" maxlength="128"></div>
+              <div class="field"><label for="uPass">初始密码</label><input class="input" id="uPass" required maxlength="256" autocomplete="new-password"></div>
+            </div>
+            <div class="field"><label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--hui-text-2)"><input type="checkbox" id="uAdmin"> 平台管理员</label></div>
+            <p class="form-error" id="userError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="userCancel">取消</button>
+              <button class="btn primary" type="submit">开账号</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="panel rows">${rows || `<div class="empty"><div class="big">还没有账号</div>点右上角「开账号」建第一个。</div>`}</div>
+    </div>`;
+    const panel = document.getElementById('userFormPanel');
+    document.getElementById('userNew').addEventListener('click', () => { panel.hidden = !panel.hidden; });
+    document.getElementById('userCancel').addEventListener('click', () => { panel.hidden = true; });
+    document.getElementById('userForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('userError');
+      errorLine.textContent = '';
+      try {
+        await api('POST', '/api/users', {
+          loginName: document.getElementById('uLogin').value.trim(),
+          chineseName: document.getElementById('uName').value.trim(),
+          staffId: Number(document.getElementById('uStaff').value || 0),
+          deptName: document.getElementById('uDept').value.trim(),
+          password: document.getElementById('uPass').value,
+          platformAdmin: document.getElementById('uAdmin').checked,
+        });
+        viewUsers().catch(showError);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
+    view.querySelectorAll('[data-reset]').forEach(button => button.addEventListener('click', () => {
+      const pass = window.prompt(`给 ${button.dataset.login} 设一个新密码`, '');
+      if (pass === null) return;
+      if (!pass) { showError(new Error('密码不能为空')); return; }
+      api('POST', `/api/users/${button.dataset.reset}/password`, { password: pass })
+        .then(() => viewUsers().catch(showError))
+        .catch(showError);
+    }));
+    view.querySelectorAll('[data-toggle-disabled]').forEach(button => button.addEventListener('click', () => {
+      const disabling = button.dataset.disabled !== 'true';
+      const apply = () => api('PATCH', `/api/users/${button.dataset.toggleDisabled}`, { disabled: disabling })
+        .then(() => viewUsers().catch(showError))
+        .catch(showError);
+      if (!disabling || button.dataset.armed) { apply(); return; }
+      button.dataset.armed = '1';
+      button.textContent = '确认停用？';
+      setTimeout(() => {
+        if (button.isConnected) { delete button.dataset.armed; button.textContent = '停用'; }
+      }, 3000);
     }));
   }
 

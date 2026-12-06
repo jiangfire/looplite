@@ -52,6 +52,11 @@ const (
 	// claimant is another login — tightening one must not tighten the
 	// other.
 	TokenNameWidth = 128
+	// LoginNameWidth bounds the strings of the account surface: the login
+	// name, the Chinese name, the department name and the actor that
+	// disabled an account. It is the width of users.login_name,
+	// users.chinese_name, users.dept_name and users.disabled_by.
+	LoginNameWidth = 128
 	// PreviewSourcePathWidth bounds the source directory the preview
 	// contract of a template names inside the uploaded bundle. It is the
 	// width of work_order_previews.source_path.
