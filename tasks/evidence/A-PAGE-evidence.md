@@ -52,8 +52,8 @@ proposals（自优化提案，人工驱动，年量级）与 resources（资源�
 
 - `go test ./internal/httpapi/ -run 'Paging'`：PASS（2 passed：两行为门；1 skipped：parity 双 env 未设）。
 - 全仓 `go build ./... && go vet ./...`：净。
-- 全仓 `go test ./... -count=1 -p 1`：见报送信（附 run 号）。
-- CI：sqlite 链 / mysql 链（含新 parity 步骤）/ compare 三 job —— 见报送信。
+- 全仓 `go test ./... -count=1 -p 1`：全过（无非 ok 行，本地）。
+- CI：**47829087240 红→47829959246 绿**。首跑 mysql job 红在我新加的 parity 步骤——测试自身断言 bug（无界读用子串 `rows=4` 匹配 `rows=[1 2 3 4]` 必然失配），产品代码零涉及，五步×两端点逐词对比全部通过；修复 c79ad29（改为行数比较）后三 job 全绿（sqlite 链 / mysql 链含新 parity 步骤 / compare）。
 
 ## 9. 零调用证明（监督核准三）
 

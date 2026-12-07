@@ -85,13 +85,18 @@ func pagingOnDatabase(t *testing.T, dsn string) string {
 	}
 
 	// The pool walks newest first; the work order list walks by number.
+	// Both walks filter to this run's project: the parity databases are
+	// shared with the other steps of the job, and their rows must not
+	// leak into the walk.
 	walk := []string{"limit=2&offset=0", "limit=2&offset=2", "limit=2&offset=4", "limit=2&offset=5", "limit=1&offset=3"}
 	for _, step := range walk {
-		status, answer = chainRequest(t, browser, http.MethodGet, server+"/api/issues?"+step, nil, nil)
+		status, answer = chainRequest(t, browser, http.MethodGet,
+			server+"/api/issues?projectId="+projectID+"&"+step, nil, nil)
 		chainExpect(t, status, answer, http.StatusOK, "issues page "+step)
 		fmt.Fprintf(&said, "issues %s -> %s\n", step, pagingDigest(t, answer, "issues"))
 
-		status, answer = chainRequest(t, browser, http.MethodGet, server+"/api/work-orders?"+step, bearer, nil)
+		status, answer = chainRequest(t, browser, http.MethodGet,
+			server+"/api/work-orders?projectId="+projectID+"&"+step, bearer, nil)
 		chainExpect(t, status, answer, http.StatusOK, "work orders page "+step)
 		fmt.Fprintf(&said, "orders %s -> %s\n", step, pagingDigest(t, answer, "orders"))
 	}
