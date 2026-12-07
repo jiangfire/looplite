@@ -53,7 +53,10 @@ proposals（自优化提案，人工驱动，年量级）与 resources（资源�
 - `go test ./internal/httpapi/ -run 'Paging'`：PASS（2 passed：两行为门；1 skipped：parity 双 env 未设）。
 - 全仓 `go build ./... && go vet ./...`：净。
 - 全仓 `go test ./... -count=1 -p 1`：全过（无非 ok 行，本地）。
-- CI：**47829087240 红→47829959246 绿**。首跑 mysql job 红在我新加的 parity 步骤——测试自身断言 bug（无界读用子串 `rows=4` 匹配 `rows=[1 2 3 4]` 必然失配），产品代码零涉及，五步×两端点逐词对比全部通过；修复 c79ad29（改为行数比较）后三 job 全绿（sqlite 链 / mysql 链含新 parity 步骤 / compare）。
+- CI 链（三 job：sqlite 链 / mysql 链含新 parity 步骤 / compare）：
+  - 47829087240 红（c49d815）——红在 parity 测试自身断言 bug（子串 `rows=4` 认不出 `rows=[1 2 3 4]`），产品代码零涉及，五步×两端点逐词对比已全过；
+  - 47829959246 红（c79ad29）——parity 测试密闭性缺失（页走查未按项目过滤，同 job id-limits 步骤在共享 parity.db 的种子泄入对拍：sqlite 侧 total=6、rows=[1 1] 两项目撞号）；parity 门机制本身正常——真实差异被抓并逐词 dump，这正是该门存在的意义；
+  - **47830482372 绿（cbec1bf，报送以它为准）**——走查双端点均按本跑项目过滤后，双库同 fixture 页走查逐词一致。
 
 ## 9. 零调用证明（监督核准三）
 
