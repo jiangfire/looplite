@@ -24,7 +24,8 @@ func PublicOperations() []Operation {
 	return []Operation{
 		{
 			Name: "list_work_orders", Method: "GET", Path: "/api/work-orders", ReadOnly: true,
-			Description: "List work orders. Filters: status, projectId, flowTemplateId, assignedToMe, mentionsMe, limit. " +
+			Description: "List work orders. Filters: status, projectId, flowTemplateId, assignedToMe, mentionsMe, limit (at most 200; a larger limit is refused with 400), offset. " +
+				"total is the full filtered count — not the size of the returned page — and hasMore says whether another page follows (A-PAGE). " +
 				"Each order carries mentionsMe and assignedToMe flags for the caller.",
 		},
 		{

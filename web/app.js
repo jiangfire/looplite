@@ -270,10 +270,7 @@
 
   async function viewPool() {
     document.title = '需求池 · LoopLite';
-    const [{ issues }, projectAnswer] = await Promise.all([
-      api('GET', '/api/issues'),
-      api('GET', '/api/projects').catch(() => ({ projects: [] })),
-    ]);
+    const projectAnswer = await api('GET', '/api/projects').catch(() => ({ projects: [] }));
     const projects = projectAnswer.projects || [];
     view.innerHTML = `<div class="view">
       ${pageHead('需求池', '需求条目：工单要做的事在这里立项。点一行进详情，从详情派工单。',
@@ -298,12 +295,31 @@
           </form>
         </div>
       </div>
-      <div class="panel rows">
-        ${issues.length ? issues.map(issueRow).join('') :
-          `<div class="empty"><div class="big">需求池是空的</div>点右上角「立需求」，把要做的事记下来。</div>`}
-      </div>
+      <div class="panel rows" id="issueRowsPanel"></div>
     </div>`;
-    bindIssueRows(view);
+    // 需求池分页（A-PAGE）：服务端一页至多 200，前端给上一页/下一页。
+    const pageSize = 200;
+    async function loadIssues(offset) {
+      const answer = await api('GET', `/api/issues?limit=${pageSize}&offset=${offset}`);
+      const issues = answer.issues || [];
+      const total = answer.total || 0;
+      const hasMore = !!answer.hasMore;
+      const rowsPanel = document.getElementById('issueRowsPanel');
+      rowsPanel.innerHTML =
+        (issues.length ? issues.map(issueRow).join('') :
+          `<div class="empty"><div class="big">${offset ? '这一页没有需求' : '需求池是空的'}</div>${offset ? '' : '点右上角「立需求」，把要做的事记下来。'}</div>`) +
+        `<div style="display:flex;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line,#e5e7eb);">
+          <span class="hint">第 ${total ? offset + 1 : 0}–${offset + issues.length} 条 · 共 ${total} 条</span>
+          <button class="btn" id="poolPrev" ${offset === 0 ? 'disabled' : ''}>上一页</button>
+          <button class="btn" id="poolNext" ${hasMore ? '' : 'disabled'}>下一页</button>
+        </div>`;
+      bindIssueRows(rowsPanel);
+      const prev = document.getElementById('poolPrev');
+      const next = document.getElementById('poolNext');
+      if (prev) prev.addEventListener('click', () => loadIssues(Math.max(0, offset - pageSize)));
+      if (next) next.addEventListener('click', () => loadIssues(offset + pageSize));
+    }
+    await loadIssues(0);
 
     const projectSelect = document.getElementById('iProject');
     if (!projects.length) {

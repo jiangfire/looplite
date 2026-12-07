@@ -85,12 +85,15 @@ type IssueFilter struct {
 	ProjectID string
 	Status    string
 	Assignee  string
-	Limit     int
+	// Limit and Offset page the listing (A-PAGE). Limit 0 means "no cap";
+	// the HTTP layer defaults the pool to 200 and refuses larger limits.
+	Limit  int
+	Offset int
 }
 
-// Issues returns the issues matching the filter, newest first: the pool is
-// read top-down and the entries just filed are the ones to look at.
-func (r *IssuesRepo) Issues(filter IssueFilter) []domain.Issue {
+// issuesMatching applies the filter's WHERE conditions. The listing and the
+// count share this builder so a page and its total can never disagree.
+func (r *IssuesRepo) issuesMatching(filter IssueFilter) *gorm.DB {
 	query := r.DB.Model(&issueRow{})
 	if filter.ProjectID != "" {
 		query = query.Where("project_id = ?", filter.ProjectID)
@@ -101,8 +104,18 @@ func (r *IssuesRepo) Issues(filter IssueFilter) []domain.Issue {
 	if filter.Assignee != "" {
 		query = query.Where("assignee = ?", filter.Assignee)
 	}
+	return query
+}
+
+// Issues returns the issues matching the filter, newest first: the pool is
+// read top-down and the entries just filed are the ones to look at.
+func (r *IssuesRepo) Issues(filter IssueFilter) []domain.Issue {
+	query := r.issuesMatching(filter)
 	if filter.Limit > 0 {
 		query = query.Limit(filter.Limit)
+	}
+	if filter.Offset > 0 {
+		query = query.Offset(filter.Offset)
 	}
 	var rows []issueRow
 	if err := query.Order("created_at DESC, id DESC").Find(&rows).Error; err != nil {
@@ -113,6 +126,16 @@ func (r *IssuesRepo) Issues(filter IssueFilter) []domain.Issue {
 		out = append(out, issueFromRow(row))
 	}
 	return out
+}
+
+// CountIssues counts the issues matching the filter, ignoring any limit or
+// offset: the total a paginated listing reports.
+func (r *IssuesRepo) CountIssues(filter IssueFilter) int64 {
+	var total int64
+	if err := r.issuesMatching(filter).Count(&total).Error; err != nil {
+		return 0
+	}
+	return total
 }
 
 // NextIssueNumber returns the number the next issue of a project gets: one

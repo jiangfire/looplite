@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,14 +63,42 @@ func (h *issuesHandlers) list(c *gin.Context) {
 		ProjectID: strings.TrimSpace(c.Query("projectId")),
 		Status:    strings.TrimSpace(c.Query("status")),
 		Assignee:  strings.TrimSpace(c.Query("assignee")),
-		Limit:     200,
+		Limit:     listLimitCap,
+	}
+	// A-PAGE: the pool defaults to one page of listLimitCap; an explicit
+	// limit above the cap is refused loudly, never clamped.
+	if raw := c.Query("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit < 0 {
+			fail(c, apperr.New(apperr.Invalid, "limit must be a non-negative integer"))
+			return
+		}
+		if limit > listLimitCap {
+			fail(c, apperr.Newf(apperr.Invalid, "limit must not exceed %d", listLimitCap))
+			return
+		}
+		filter.Limit = limit
+	}
+	if raw := c.Query("offset"); raw != "" {
+		offset, err := strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			fail(c, apperr.New(apperr.Invalid, "offset must be a non-negative integer"))
+			return
+		}
+		filter.Offset = offset
 	}
 	issues := h.store.Issues(filter)
 	out := make([]gin.H, 0, len(issues))
 	for _, issue := range issues {
 		out = append(out, issueJSON(issue))
 	}
-	c.JSON(http.StatusOK, gin.H{"issues": out, "total": len(out)})
+	// total is the full filtered count (A-PAGE), not the page size.
+	total := h.store.CountIssues(filter)
+	c.JSON(http.StatusOK, gin.H{
+		"issues":  out,
+		"total":   total,
+		"hasMore": int64(filter.Offset+len(issues)) < total,
+	})
 }
 
 // show serves GET /api/issues/:id: the issue, its thread and its timeline.

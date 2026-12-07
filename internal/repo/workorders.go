@@ -216,14 +216,18 @@ type WorkOrderFilter struct {
 	IssueID string
 	// IDs restricts the listing to the given work orders, e.g. the ones that
 	// mention a caller.
-	IDs   []string
-	Limit int
+	IDs []string
+	// Limit and Offset page the listing (A-PAGE). Limit 0 means "no cap",
+	// which is how the board reads its counts; the HTTP layer enforces the
+	// 200 ceiling on explicit limits.
+	Limit  int
+	Offset int
 }
 
-// WorkOrdersFiltered returns the work orders matching the filter, ordered by
-// their number.
-func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.WorkOrder {
-	query := r.DB.Order("number ASC")
+// workOrdersMatching applies the filter's WHERE conditions. The listing and
+// the count share this builder so a page and its total can never disagree.
+func (r *WorkOrdersRepo) workOrdersMatching(filter WorkOrderFilter) *gorm.DB {
+	query := r.DB.Model(&workOrderRow{})
 	if projectID := strings.TrimSpace(filter.ProjectID); projectID != "" {
 		query = query.Where("project_id = ?", projectID)
 	}
@@ -241,12 +245,22 @@ func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.Wor
 	}
 	if filter.IDs != nil {
 		if len(filter.IDs) == 0 {
-			return []domain.WorkOrder{}
+			return query.Where("1 = 0")
 		}
 		query = query.Where("id IN ?", filter.IDs)
 	}
+	return query.Order("number ASC")
+}
+
+// WorkOrdersFiltered returns the work orders matching the filter, ordered by
+// their number.
+func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.WorkOrder {
+	query := r.workOrdersMatching(filter)
 	if filter.Limit > 0 {
 		query = query.Limit(filter.Limit)
+	}
+	if filter.Offset > 0 {
+		query = query.Offset(filter.Offset)
 	}
 	var rows []workOrderRow
 	if err := query.Find(&rows).Error; err != nil {
@@ -259,6 +273,16 @@ func (r *WorkOrdersRepo) WorkOrdersFiltered(filter WorkOrderFilter) []domain.Wor
 		out = append(out, order)
 	}
 	return out
+}
+
+// CountWorkOrders counts the work orders matching the filter, ignoring any
+// limit or offset: the total a paginated listing reports.
+func (r *WorkOrdersRepo) CountWorkOrders(filter WorkOrderFilter) int64 {
+	var total int64
+	if err := r.workOrdersMatching(filter).Count(&total).Error; err != nil {
+		return 0
+	}
+	return total
 }
 
 // NextWorkOrderNumber returns the number the next work order of a project

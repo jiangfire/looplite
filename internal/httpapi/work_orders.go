@@ -22,6 +22,12 @@ type workOrdersHandlers struct {
 	store *repo.Store
 }
 
+// listLimitCap is the page ceiling of every paginated listing (A-PAGE). An
+// explicit limit above it is refused with 400, not clamped; leaving the
+// parameter out keeps the listing unbounded, which is how the board reads
+// its counts.
+const listLimitCap = 200
+
 func newWorkOrdersHandlers(store *repo.Store) *workOrdersHandlers {
 	return &workOrdersHandlers{store: store}
 }
@@ -64,7 +70,19 @@ func (h *workOrdersHandlers) list(c *gin.Context) {
 			fail(c, apperr.New(apperr.Invalid, "limit must be a non-negative integer"))
 			return
 		}
+		if limit > listLimitCap {
+			fail(c, apperr.Newf(apperr.Invalid, "limit must not exceed %d", listLimitCap))
+			return
+		}
 		filter.Limit = limit
+	}
+	if raw := c.Query("offset"); raw != "" {
+		offset, err := strconv.Atoi(raw)
+		if err != nil || offset < 0 {
+			fail(c, apperr.New(apperr.Invalid, "offset must be a non-negative integer"))
+			return
+		}
+		filter.Offset = offset
 	}
 	orders := h.store.WorkOrdersFiltered(filter)
 	mentioned := map[string]bool{}
@@ -75,7 +93,15 @@ func (h *workOrdersHandlers) list(c *gin.Context) {
 	for _, order := range orders {
 		out = append(out, orderJSON(order, who, mentioned[order.ID]))
 	}
-	c.JSON(http.StatusOK, gin.H{"orders": out, "total": len(out)})
+	// total is the full filtered count (A-PAGE), not the page size: on an
+	// unbounded read len(orders) == total still holds, so the board's counts
+	// keep working.
+	total := h.store.CountWorkOrders(filter)
+	c.JSON(http.StatusOK, gin.H{
+		"orders":  out,
+		"total":   total,
+		"hasMore": int64(filter.Offset+len(orders)) < total,
+	})
 }
 
 // create opens a work order. With a flow template the order locks the current
