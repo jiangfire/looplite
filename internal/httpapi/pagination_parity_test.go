@@ -101,11 +101,13 @@ func pagingOnDatabase(t *testing.T, dsn string) string {
 	status, answer = chainRequest(t, browser, http.MethodGet,
 		server+"/api/work-orders?projectId="+projectID, bearer, nil)
 	chainExpect(t, status, answer, http.StatusOK, "the unbounded board read")
-	digest := pagingDigest(t, answer, "orders")
-	if !strings.Contains(digest, "rows=4") || !strings.Contains(digest, "total=4") {
-		t.Fatalf("the unbounded read holds the whole set, got %s", digest)
+	numbers := pageNumbers(t, answer, "orders")
+	if len(numbers) != 4 || answer["total"].(float64) != 4 {
+		t.Fatalf("the unbounded read holds the whole set, got rows=%v total=%v hasMore=%v",
+			numbers, answer["total"], answer["hasMore"])
 	}
-	fmt.Fprintf(&said, "orders unbounded -> %s\n", digest)
+	fmt.Fprintf(&said, "orders unbounded -> rows=%v total=%v hasMore=%v\n",
+		numbers, answer["total"], answer["hasMore"])
 	return said.String()
 }
 
