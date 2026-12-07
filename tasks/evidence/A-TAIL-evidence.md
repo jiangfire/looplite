@@ -22,12 +22,30 @@
 - `node --check web/app.js`：过；
 - `go build ./... && go vet ./...`：净；
 - `go test ./... -count=1 -p 1`：无非 ok 行（全过，18 包）。
-- CI：run __RUN1__（结论与 job 明细见 §3）。
+- CI：run **47835121649 = success**（0c1463d，三 job：sqlite 链 / mysql 链 / compare）。
 
 ## §2 Part 2（A-CHAIN）：chain.sh 需求链段
 
-（随 part 2 报送回填）
+改动清单（不改 Go 产品代码）：
+- `.github/ci/chain.sh` 追加需求链段（46 行）：建 issue（chain-issue 项目）→ 从 issue 派生工单（body 带 `issueId`）→ 同项目种一条无 issue 的诱饵单 → `GET /api/work-orders?issueId=` 溯源断言 `total==1` 且 `orders[0].id`==派单 id（与 A5-D 溯源测试同语义，诱饵单保证过滤真生效）。溯源不符 `exit 1` 即红；call() 本身失败即红，无 set -e 之外的吞错。每步 `echo "issue chain: …"` 使 CI 输出可见。
+- `internal/httpapi/chain_e2e_test.go` 播种循环加 `{ID: "chain-issue", Name: "the issue chain of the shipped binary"}`——种子独立前缀，与 chain/chain-binary 各段互不泄入（A-PAGE parity 教训同源）。测试代码非产品代码，且为既有播种模式（41af68f 先例）的顺延。
+
+本地仿真（CI 作业序复刻）：fresh db → `-migrate`（applied [1..10]）→ 同 keyring 跑 Go 链测试（播种 chain/chain-binary/chain-issue + chain-human）→ `bash .github/ci/chain.sh ./bin/looplite.exe`：工单链 `status=done version=6 events=claim,start,submit,approve`，新段 `filed issue-…-000005 → derived wo-…-0002 → traced=1`。仿真踩坑两条（均为本地环境，非脚本缺陷）：漏 `LOOPLITE_DB_DSN` 服务起不来（CI 里由步骤 env 携带）；chain.sh 起的服务端与 Go 测试用了不同 keyring 键→登录 401（同壳传同键解决）。
+
+CI：run **47835536752 = success**（f4b31ce，三 job）。新段输出两个方言 job 均可见（摘录）：
+```
+the chain on sqlite  … issue chain: filed issue-1796651645831905530-000005
+the chain on sqlite  … issue chain: derived wo-1796651645865182197-0002 from it
+the chain on sqlite  … the binary served the issue chain: … traced=1
+the chain on mysql   … issue chain: filed issue-1796651667864820280-000005
+the chain on mysql   … issue chain: derived wo-1796651667905748718-0002 from it
+the chain on mysql   … the binary served the issue chain: … traced=1
+```
 
 ## §3 CI 记录
 
-（随两 part 提交回填 run id 与结论）
+| 提交 | 内容 | run | 结论 |
+|---|---|---|---|
+| 0c1463d | feat(A-DESC) web 说明编辑 | 47835121649 | success |
+| f4b31ce | feat(A-CHAIN) chain.sh 需求链段 | 47835536752 | success（三 job，双方言新段输出在案） |
+| （docs 回填提交） | 本文件两 part 证据 | （见行内） | （随提交回填） |
