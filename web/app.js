@@ -595,12 +595,15 @@
     document.title = '项目 · LoopLite';
     const { projects } = await api('GET', '/api/projects');
     const admin = !!(me && me.isPlatformAdmin);
+    const descById = {};
+    projects.forEach(project => { descById[project.id] = project.description || ''; });
     const rows = projects.length ? projects.map(project => `<div class="row" data-project="${esc(project.id)}">
       <span class="title">${esc(project.name)}</span>
       <span class="meta mono">${esc(project.id)}</span>
       <span class="meta hide-narrow">${esc(project.description || '—')}</span>
       <span class="meta">${fmtTime(project.createdAt)}</span>
-      ${admin ? `<button class="btn sm" data-rename="${esc(project.id)}" data-name="${esc(project.name)}">改名</button>` : ''}
+      ${admin ? `<button class="btn sm" data-rename="${esc(project.id)}" data-name="${esc(project.name)}">改名</button>
+      <button class="btn sm" data-desc="${esc(project.id)}">说明</button>` : ''}
     </div>`).join('') :
       `<div class="empty"><div class="big">注册表还没有项目</div>${admin ? '点右上角「开项目」建第一个。' : '等平台管理员来开第一个。'}</div>`;
     view.innerHTML = `<div class="view">
@@ -618,6 +621,19 @@
             <div class="form-actions">
               <button class="btn" type="button" id="projectCancel">取消</button>
               <button class="btn primary" type="submit">开项目</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="panel" id="projectDescPanel" hidden>
+        <div class="panel-head">编辑说明<span class="hint" id="projectDescTarget"></span></div>
+        <div class="panel-body">
+          <form id="projectDescForm">
+            <div class="field"><label for="pDescEdit">说明</label><textarea class="input" id="pDescEdit" rows="3" placeholder="项目说明，可留空"></textarea><p class="hint">所见即所得：空着保存就是清空说明。</p></div>
+            <p class="form-error" id="projectDescError" role="alert"></p>
+            <div class="form-actions">
+              <button class="btn" type="button" id="projectDescCancel">取消</button>
+              <button class="btn primary" type="submit">保存说明</button>
             </div>
           </form>
         </div>
@@ -653,6 +669,30 @@
         .then(() => viewProjects().catch(showError))
         .catch(showError);
     }));
+    const descPanel = document.getElementById('projectDescPanel');
+    const descTarget = document.getElementById('projectDescTarget');
+    const descInput = document.getElementById('pDescEdit');
+    let descProjectId = '';
+    view.querySelectorAll('[data-desc]').forEach(button => button.addEventListener('click', () => {
+      descProjectId = button.dataset.desc;
+      descTarget.textContent = `项目 ${descProjectId}`;
+      descInput.value = descById[descProjectId] || '';
+      document.getElementById('projectDescError').textContent = '';
+      descPanel.hidden = false;
+      descInput.focus();
+    }));
+    document.getElementById('projectDescCancel').addEventListener('click', () => { descPanel.hidden = true; });
+    document.getElementById('projectDescForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      const errorLine = document.getElementById('projectDescError');
+      errorLine.textContent = '';
+      try {
+        await api('PATCH', `/api/projects/${encodeURIComponent(descProjectId)}`, { description: descInput.value });
+        viewProjects().catch(showError);
+      } catch (err) {
+        errorLine.textContent = err.message;
+      }
+    });
   }
 
   // ---------- 账号 ----------
