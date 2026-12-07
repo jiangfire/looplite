@@ -178,3 +178,45 @@ if [[ "${results}" != "2" || "${outputs}" != "1" || "${review}" != "approved" ]]
 fi
 
 echo "the binary served the chain: status=${status} version=${final_version} events=${events}"
+
+# The issue chain: file an issue, derive a work order from it and trace the
+# pair through the issueId filter. The project "chain-issue" is a seed of
+# the Go test, like "chain-binary" — its own prefix keeps the segments from
+# leaking into each other.
+call POST /api/issues 201 '{
+  "projectId": "chain-issue",
+  "title": "the issue that files the chain",
+  "description": "file an issue, derive a work order from it and trace the pair"
+}' human
+issue_id="$(field 'issue.id')"
+echo "issue chain: filed ${issue_id}"
+
+call POST /api/work-orders 201 '{
+  "projectId": "chain-issue",
+  "title": "derived from the chain issue",
+  "issueId": "'"${issue_id}"'",
+  "acceptance": [{"id": "chain-issue-acceptance-1", "title": "the derived order exists", "required": true}]
+}' human
+derived_id="$(field 'workOrder.id')"
+echo "issue chain: derived ${derived_id} from it"
+
+# A decoy in the same project that carries no issue: the filter must skip it.
+call POST /api/work-orders 201 '{
+  "projectId": "chain-issue",
+  "title": "a decoy without the issue"
+}' human
+
+call GET "/api/work-orders?issueId=${issue_id}" 200 "" human
+traced_total="$(field 'total')"
+traced_id="$("${python_bin}" -c '
+import json, sys
+answer = json.load(open(sys.argv[1]))
+orders = answer["orders"]
+print(orders[0]["id"] if orders else "")
+' "${work}/answer.json")"
+if [[ "${traced_total}" != "1" || "${traced_id}" != "${derived_id}" ]]; then
+  echo "the issue trace holds total=${traced_total} first=${traced_id}, want only ${derived_id}" >&2
+  exit 1
+fi
+
+echo "the binary served the issue chain: issue=${issue_id} derived=${derived_id} traced=${traced_total}"
