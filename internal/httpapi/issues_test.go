@@ -156,8 +156,26 @@ func TestAnIssueIsFiledCheckedAndTraced(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("order with an issue = %d %v", status, answer)
 	}
+	derived := answer["workOrder"].(map[string]any)["id"].(string)
+
+	// A decoy without the issue keeps the trace honest: with two orders in
+	// the pool, a passing total can only come from the filter actually
+	// restricting the listing, never from an accidentally small pool.
+	status, _ = human.do(http.MethodPost, "/api/work-orders", map[string]any{
+		"projectId": "apollo", "title": "unrelated chore",
+	})
+	if status != http.StatusCreated {
+		t.Fatalf("decoy order = %d", status)
+	}
 	status, answer = human.do(http.MethodGet, fmt.Sprintf("/api/work-orders?issueId=%s", id), nil)
 	if status != http.StatusOK || answer["total"].(float64) != 1 {
 		t.Fatalf("traceability = %d %v", status, answer)
+	}
+	if traced := answer["orders"].([]any)[0].(map[string]any); traced["id"] != derived || traced["issueId"] != id {
+		t.Fatalf("traced = %v, want the derived order %s", traced["id"], derived)
+	}
+	status, answer = human.do(http.MethodGet, "/api/work-orders?issueId=issue-none", nil)
+	if status != http.StatusOK || answer["total"].(float64) != 0 {
+		t.Fatalf("a foreign issue traces to nothing = %d %v", status, answer)
 	}
 }
