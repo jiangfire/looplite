@@ -39,6 +39,8 @@ var serviceEndpoints = []string{
 	"GET /api/issues/{id}",
 	"PATCH /api/issues/{id}",
 	"POST /api/issues/{id}/comments",
+	"GET /api/notifications",
+	"POST /api/notifications/{id}/read",
 	"GET /api/resources",
 	"POST /api/resources",
 	"GET /api/resources/{type}/{id}",

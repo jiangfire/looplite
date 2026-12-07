@@ -814,6 +814,16 @@ func mintedIDRecipes() []mintedID {
 			},
 		},
 		{
+			column: "notifications.id",
+			format: "notif-%013d-%06d",
+			today:  []any{now, counter},
+			widest: collabWidest,
+			proof: []codeProof{
+				{file: "repo/workorder_collab.go", token: `newCollabID("notif")`},
+				{file: "repo/workorder_collab.go", token: `"%s-%013d-%06d"`},
+			},
+		},
+		{
 			column: "preview_sessions.id",
 			format: "ps-%016x",
 			today:  []any{uint64(0x0123456789abcdef)},

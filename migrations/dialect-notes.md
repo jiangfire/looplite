@@ -30,6 +30,7 @@
 | `issues.id` | 47 | 32 | `issue-%013d-%06d` | 前缀 6 + 纳秒 19 + 分隔 1 + 计数器 6 = 32。纳秒最长 20 位(2262 年后),计数器最长 20 位(同上)。最长 6+20+1+20 = 47。A5-D 起需求 id 由平台铸造(`newCollabID("issue")`),调用方不再给 |
 | `issue_comments.id` | 50 | 35 | `icomment-%013d-%06d` | 前缀 9 + 纳秒 19 + 分隔 1 + 计数器 6 = 35。纳秒最长 20 位(2262 年后),计数器最长 20 位(同上)。最长 9+20+1+20 = 50。A5-D 起由平台铸造(`newCollabID("icomment")`) |
 | `issue_events.id` | 47 | 32 | `event-%013d-%06d` | 前缀 6 + 纳秒 19 + 分隔 1 + 计数器 6 = 32。纳秒最长 20 位(2262 年后),计数器最长 20 位(同上)。最长 6+20+1+20 = 47,与 `work_order_events.id` 同式。A5-D 起由平台铸造(`newCollabID("event")`) |
+| `notifications.id` | 47 | 32 | `notif-%013d-%06d` | 前缀 6 + 纳秒 19 + 分隔 1 + 计数器 6 = 32。纳秒最长 20 位(2262 年后),计数器最长 20 位(同上)。最长 6+20+1+20 = 47;列物理宽同裸 `id` 行(64)。A-MENTIONS 起通知 id 由评论写路径铸造(`newCollabID("notif")`),调用方不再给 |
 | `login_name` | 128 | — | — | 工号或账号,被唯一索引;与中文名同一个口径 |
 | `chinese_name` | 128 | — | — | 中文名,与账号共用唯一索引的口径 |
 | `dept_name` | 128 | — | — | 部门名,调用方直给(A5 账号路由);契约 maxLength 128,入口拒 |
@@ -43,6 +44,7 @@
 | `watcher` | 128 | — | — | 登录名 |
 | `disabled_by` | 128 | — | — | 登录名 |
 | `assignee` | 128 | — | — | 登录名(需求负责人,A5-D);契约 maxLength 128,入口拒 |
+| `recipient` | 128 | — | — | 登录名(@ 通知收件人,A-MENTIONS;平台铸造不进契约参数,仅出现在响应 schema);契约 maxLength 128 |
 | `status` | 32 | — | — | 短枚举:open、claimed、in_progress、in_review、done 一类 |
 | `type` | 32 | — | — | 短枚举:资源类型、事件类型一类 |
 | `kind` | 32 | — | — | 短枚举:产出的形态(doc、code 一类) |

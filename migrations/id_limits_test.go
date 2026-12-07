@@ -84,6 +84,9 @@ var callerIDLimits = []struct {
 	{"create_issue.assignee", "issues.assignee", domain.LoginNameWidth},
 	{"patch_issue.title", "issues.title", domain.TitleWidth},
 	{"patch_issue.assignee", "issues.assignee", domain.LoginNameWidth},
+	// A-MENTIONS: the only caller-facing string the inbox carries is the
+	// recipient login; ids are minted by the comment write path.
+	{"Notification.recipient", "notifications.recipient", domain.LoginNameWidth},
 }
 
 // templateContentLimits are the widths of what a template carries: the

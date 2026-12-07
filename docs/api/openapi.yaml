@@ -1088,6 +1088,52 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/notifications:
+    get:
+      operationId: list_notifications
+      summary: Read your own mention inbox (A-MENTIONS).
+      description: |
+        The @mention entries the platform minted for the caller's login,
+        newest first, plus the unread count. Reading this list never marks
+        anything read — the only write is the explicit read endpoint. The
+        MCP exit does not expose notifications: they are a person's
+        business.
+      responses:
+        "200":
+          description: The inbox and the unread count.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+                  unread: { type: integer, description: Entries of this login with no readAt yet. }
+                required: [notifications, unread]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+  /api/notifications/{id}/read:
+    post:
+      operationId: mark_notification_read
+      summary: Mark one of your own notifications read.
+      description: |
+        Stamps readAt on the entry and lowers the unread count. The
+        recipient filter is the ownership check: another account's
+        notification, or an unknown id, is a plain 404.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The notification with readAt stamped.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notification: { $ref: "#/components/schemas/Notification" }
+                required: [notification]
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/flow-templates:
     get:
       operationId: list_flow_templates
@@ -1604,6 +1650,17 @@ components:
         detail: { type: string }
         createdAt: { type: string, format: date-time }
       required: [id, issueId, kind, createdAt]
+    Notification:
+      type: object
+      description: "One entry of the @mention inbox (A-MENTIONS). The platform mints entries inside the comment write path; readAt stays absent until the recipient marks the entry read."
+      properties:
+        id: { type: string }
+        recipient: { type: string, maxLength: 128 }
+        workOrderId: { type: string }
+        commentId: { type: string }
+        readAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+      required: [id, recipient, workOrderId, commentId, createdAt]
     User:
       type: object
       description: "An account as the operations desk sees it (A5). It carries no secret: the credential lives sealed in its own table."

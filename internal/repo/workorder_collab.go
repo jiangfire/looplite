@@ -3,6 +3,7 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,9 +22,68 @@ func newCollabID(prefix string) string {
 	return fmt.Sprintf("%s-%013d-%06d", prefix, time.Now().UTC().UnixNano(), collabSeq.Add(1))
 }
 
+// mentionPattern matches an @<login> token inside a comment body. The
+// token charset mirrors the logins this platform mints and accepts
+// (letters, digits, dot, underscore, hyphen); resolution is an exact
+// match against existing logins afterwards (A-MENTIONS ①).
+var mentionPattern = regexp.MustCompile(`@([A-Za-z0-9_.-]+)`)
+
+// parseMentions returns the distinct @logins a comment calls out, in
+// order of first appearance. It never errors: a body without mentions
+// yields an empty slice, and the same login twice yields one entry.
+func parseMentions(body string) []string {
+	matches := mentionPattern.FindAllStringSubmatch(body, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, match := range matches {
+		login := match[1]
+		if seen[login] {
+			continue
+		}
+		seen[login] = true
+		out = append(out, login)
+	}
+	return out
+}
+
+// mentionNotifications resolves the parsed logins into inbox rows. Only
+// logins that exist get a notification (the card ruling: an unknown login
+// is ignored, not an error) and the author never notifies themselves.
+// Rows are minted here, so ids and timestamps share the comment's clock.
+func (r *WorkOrdersRepo) mentionNotifications(c domain.WorkOrderComment) []domain.Notification {
+	logins := parseMentions(c.Body)
+	if len(logins) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	out := make([]domain.Notification, 0, len(logins))
+	for _, login := range logins {
+		if login == c.Author {
+			continue
+		}
+		if _, found := r.users.UserByLoginName(login); !found {
+			continue
+		}
+		out = append(out, domain.Notification{
+			ID:          newCollabID("notif"),
+			Recipient:   login,
+			WorkOrderID: c.WorkOrderID,
+			CommentID:   c.ID,
+			CreatedAt:   now,
+		})
+	}
+	return out
+}
+
 // AddWorkOrderComment appends one message to the discussion thread of a work
 // order. It returns the stored comment, with the id and the timestamp the
-// store gave it.
+// store gave it. The write parses @mentions once (A-MENTIONS): the stored
+// comment records every login the body calls out, and one notification per
+// existing recipient lands in the inbox in the same transaction — a
+// comment and its notifications are never split.
 func (r *WorkOrdersRepo) AddWorkOrderComment(c domain.WorkOrderComment) (domain.WorkOrderComment, error) {
 	c.WorkOrderID = strings.TrimSpace(c.WorkOrderID)
 	c.Author = strings.TrimSpace(c.Author)
@@ -39,11 +99,22 @@ func (r *WorkOrdersRepo) AddWorkOrderComment(c domain.WorkOrderComment) (domain.
 	if c.CreatedAt.IsZero() {
 		c.CreatedAt = time.Now().UTC()
 	}
+	c.Mentions = parseMentions(c.Body)
+	notifications := r.mentionNotifications(c)
 	row := workOrderCommentRow{
 		ID: c.ID, WorkOrderID: c.WorkOrderID, Author: c.Author, AuthorKind: c.AuthorKind,
 		Body: c.Body, Mentions: string(jsonBytes(c.Mentions)), Created: timePtr(c.CreatedAt),
 	}
-	if err := r.DB.Create(&row).Error; err != nil {
+	err := r.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		if len(notifications) == 0 {
+			return nil
+		}
+		return tx.Create(&notifications).Error
+	})
+	if err != nil {
 		return domain.WorkOrderComment{}, err
 	}
 	return c, nil

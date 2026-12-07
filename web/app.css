@@ -82,6 +82,7 @@ code, pre, .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consol
 }
 .rail .spacer { flex: 1; }
 .rail-btn {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -93,6 +94,21 @@ code, pre, .mono { font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consol
   color: var(--hui-text-2);
   cursor: pointer;
   transition: background-color .16s var(--hui-ease), color .16s var(--hui-ease);
+}
+.rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--hui-error);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
 }
 .rail-btn:hover { background: color-mix(in srgb, var(--hui-text) 7%, transparent); color: var(--hui-text); }
 .rail-btn[aria-current="page"] { background: var(--hui-accent-soft); color: var(--hui-accent); }

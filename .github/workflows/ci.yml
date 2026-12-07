@@ -187,6 +187,15 @@ jobs:
           LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
             LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
             go test ./internal/httpapi/ -run TestThePagingParityHoldsOnBothDatabases -v
+      - name: the mention inbox is the same on both databases
+        # The same comment must mint the same notifications on SQLite and
+        # on MySQL: one entry for the existing peer, the author and the
+        # unknown login ignored, the unread count following the mark.
+        run: |
+          LOOPLITE_DB_DSN="$RUNNER_TEMP/parity.db" "$RUNNER_TEMP/looplite" -migrate
+          LOOPLITE_PARITY_SQLITE_DSN="$RUNNER_TEMP/parity.db" \
+            LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \
+            go test ./internal/httpapi/ -run TestTheMentionInboxIsTheSameOnBothDatabases -v
       - name: the schema the service builds for itself is the schema the scripts install
         run: |
           LOOPLITE_PARITY_MYSQL_DSN="$LOOPLITE_MYSQL_DSN" \

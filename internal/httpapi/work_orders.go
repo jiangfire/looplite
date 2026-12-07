@@ -40,7 +40,6 @@ type workOrderPatch struct {
 	Action            string                    `json:"action"`
 	Body              string                    `json:"body"`
 	Comment           string                    `json:"comment"`
-	Mentions          []string                  `json:"mentions"`
 	Outputs           []domain.WorkOrderOutput  `json:"outputs"`
 	AcceptanceResults []domain.AcceptanceResult `json:"acceptanceResults"`
 	Title             string                    `json:"title"`
@@ -376,7 +375,7 @@ func (h *workOrdersHandlers) act(c *gin.Context, who caller, order domain.WorkOr
 		}
 		stored, err := h.store.AddWorkOrderComment(domain.WorkOrderComment{
 			WorkOrderID: order.ID, Author: who.LoginName, AuthorKind: authorKind(who),
-			Body: comment, Mentions: body.Mentions,
+			Body: comment,
 		})
 		if err != nil {
 			failErr(c, err)
@@ -428,12 +427,13 @@ func (h *workOrdersHandlers) versionMatches(c *gin.Context, order domain.WorkOrd
 	return true
 }
 
-// comments appends to the discussion thread of an order.
+// comments appends to the discussion thread of an order. The server
+// parses @logins out of the body itself (A-MENTIONS) — the caller never
+// declares who is mentioned.
 func (h *workOrdersHandlers) comments(c *gin.Context) {
 	who := mustCaller(c)
 	var body struct {
-		Body     string   `json:"body"`
-		Mentions []string `json:"mentions"`
+		Body string `json:"body"`
 	}
 	if !decodeJSON(c, &body) {
 		return
@@ -444,7 +444,7 @@ func (h *workOrdersHandlers) comments(c *gin.Context) {
 	}
 	comment, err := h.store.AddWorkOrderComment(domain.WorkOrderComment{
 		WorkOrderID: c.Param("id"), Author: who.LoginName, AuthorKind: authorKind(who),
-		Body: body.Body, Mentions: body.Mentions,
+		Body: body.Body,
 	})
 	if err != nil {
 		failErr(c, err)

@@ -254,7 +254,7 @@ func TestCommentsKeepTheThread(t *testing.T) {
 
 	first, err := store.AddWorkOrderComment(domain.WorkOrderComment{
 		WorkOrderID: "wo-comments", Author: "agent-a", AuthorKind: domain.CommentAuthorAgent,
-		Body: "which branch do I target?", Mentions: []string{"user:reviewer"},
+		Body: "which branch do I target? @reviewer",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestCommentsKeepTheThread(t *testing.T) {
 		t.Fatalf("comment = %+v", first)
 	}
 	if _, err := store.AddWorkOrderComment(domain.WorkOrderComment{
-		WorkOrderID: "wo-comments", Author: "user:reviewer", AuthorKind: domain.CommentAuthorHuman,
+		WorkOrderID: "wo-comments", Author: "reviewer", AuthorKind: domain.CommentAuthorHuman,
 		Body: "main",
 	}); err != nil {
 		t.Fatal(err)
@@ -273,10 +273,12 @@ func TestCommentsKeepTheThread(t *testing.T) {
 	if len(thread) != 2 {
 		t.Fatalf("thread = %+v", thread)
 	}
-	if thread[0].Body != "which branch do I target?" || thread[0].AuthorKind != domain.CommentAuthorAgent {
+	if thread[0].Body != "which branch do I target? @reviewer" || thread[0].AuthorKind != domain.CommentAuthorAgent {
 		t.Fatalf("first comment = %+v", thread[0])
 	}
-	if len(thread[0].Mentions) != 1 || thread[0].Mentions[0] != "user:reviewer" {
+	// A-MENTIONS: the mentions are parsed from the body on the server, so
+	// the stored comment records exactly the @logins the text calls out.
+	if len(thread[0].Mentions) != 1 || thread[0].Mentions[0] != "reviewer" {
 		t.Fatalf("mentions = %+v", thread[0].Mentions)
 	}
 	if thread[1].AuthorKind != domain.CommentAuthorHuman {

@@ -37,6 +37,7 @@ type Server struct {
 	users      *usersHandlers
 	schedule   *scheduleHandlers
 	issues     *issuesHandlers
+	notifs     *notificationsHandlers
 	started    time.Time
 }
 
@@ -53,6 +54,7 @@ func New(store *repo.Store, previews *preview.Service, client *llm.Client) *gin.
 	s.users = newUsersHandlers(store)
 	s.schedule = newScheduleHandlers(store)
 	s.issues = newIssuesHandlers(store)
+	s.notifs = newNotificationsHandlers(store)
 	return s.router()
 }
 
@@ -111,6 +113,14 @@ func (s *Server) router() *gin.Engine {
 	issues.POST("", s.requireHuman, s.issues.create)
 	issues.PATCH("/:id", s.requireHuman, s.issues.patch)
 	issues.POST("/:id/comments", s.requireHuman, s.issues.comment)
+
+	// The mention inbox (A-MENTIONS): every caller reads their own inbox,
+	// and marking read is an explicit action on it. The list never mutates
+	// anything, and the MCP exit never sees these routes — notifications
+	// are a person's business.
+	notifs := api.Group("/notifications", s.requireCaller)
+	notifs.GET("", s.notifs.list)
+	notifs.POST("/:id/read", s.notifs.markRead)
 
 	orders.POST("", s.workOrders.create)
 	orders.GET("/:id", s.workOrders.get)

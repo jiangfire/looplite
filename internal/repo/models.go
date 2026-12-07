@@ -386,6 +386,20 @@ type previewBlobRow struct {
 
 func (previewBlobRow) TableName() string { return "preview_blobs" }
 
+// notificationRow backs the @mention inbox (A-MENTIONS). The id is minted
+// by the comment write path (prefix notif-), the recipient is an account
+// login, and read_at is the only state the recipient flips.
+type notificationRow struct {
+	ID          string     `gorm:"column:id;primaryKey;size:64"`
+	Recipient   string     `gorm:"column:recipient;size:128;index:idx_notifications_recipient"`
+	WorkOrderID string     `gorm:"column:work_order_id;size:64"`
+	CommentID   string     `gorm:"column:comment_id;size:64"`
+	ReadAt      *time.Time `gorm:"column:read_at"`
+	CreatedAt   time.Time  `gorm:"column:created_at"`
+}
+
+func (notificationRow) TableName() string { return "notifications" }
+
 // allModels lists every table the store manages. autoMigrateIncremental adds
 // whatever the running database is missing, so a new table only has to be
 // listed here.
@@ -411,6 +425,7 @@ func allModels() []any {
 		issueRow{},
 		issueCommentRow{},
 		issueEventRow{},
+		notificationRow{},
 		scheduleRuleRow{},
 		workOrderPreviewRow{},
 		previewSessionRow{},

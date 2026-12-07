@@ -30,6 +30,11 @@ func NewWorkOrderID() string {
 // WorkOrdersRepo owns the work orders: the unit the platform hands out.
 type WorkOrdersRepo struct {
 	*deps
+	// users and notifications back the @mention inbox: the comment write
+	// path resolves logins and mints one notification per (comment,
+	// recipient). Both are injected in newStore (A-MENTIONS).
+	users         *UsersRepo
+	notifications *NotificationsRepo
 }
 
 // PutWorkOrder writes a work order together with the collections that belong

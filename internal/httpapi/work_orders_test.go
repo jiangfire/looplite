@@ -240,8 +240,10 @@ func TestAgentLoopOverHTTP(t *testing.T) {
 	act(map[string]any{"action": "start"}, domain.WorkOrderInProgress)
 	act(map[string]any{"action": "progress", "body": "导出逻辑写了一半"}, domain.WorkOrderInProgress)
 
-	// The agent asks a question and mentions the human.
-	act(map[string]any{"action": "comment", "comment": "CSV 要含已取消的单吗?", "mentions": []string{"lead"}}, "")
+	// The agent asks a question and mentions the human in the body; the
+	// server parses @logins itself (A-MENTIONS) — a client never declares
+	// who is mentioned.
+	act(map[string]any{"action": "comment", "comment": "CSV 要含已取消的单吗? @lead"}, "")
 	version-- // a comment does not move the order
 
 	// The human sees the mention on the board (pull-based notification).

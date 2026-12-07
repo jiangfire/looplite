@@ -52,6 +52,7 @@
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/>',
     trash: '<path d="M4 7h16M9.5 7V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v2M6.5 7l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9l.8-12"/>',
     back: '<path d="M15 5.5 8.5 12l6.5 6.5"/>',
+    bell: '<path d="M6 10a6 6 0 0 1 12 0c0 4 1.5 5.5 1.5 5.5h-15S6 14 6 10z"/><path d="M10.3 19a2 2 0 0 0 3.4 0"/>',
   };
 
   function icon(name, size = 18) {
@@ -127,6 +128,7 @@
     ['flow', '模板优化', 'refresh'],
     ['gate', '人工关口', 'gate'],
     ['tokens', 'API 令牌', 'tokens'],
+    ['notifs', '通知', 'bell'],
   ];
 
   function renderRail(active) {
@@ -134,7 +136,7 @@
     const items = (me && me.isPlatformAdmin) ? NAV.concat([['rules', '定时', 'clock'], ['users', '账号', 'users']]) : NAV;
     rail.innerHTML = items.map(([key, label, glyph]) =>
       `<a class="rail-btn" href="#/${key}" data-nav="${key}" title="${label}" aria-label="${label}"` +
-      `${active === key ? ' aria-current="page"' : ''}>${icon(glyph)}</a>`).join('') +
+      `${active === key ? ' aria-current="page"' : ''}>${icon(glyph)}${key === 'notifs' ? '<span class="rail-badge" id="notifBadge" hidden></span>' : ''}</a>`).join('') +
       `<span class="spacer"></span>` +
       `<button class="rail-btn" id="themeToggle" title="切换主题" aria-label="切换主题">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>` +
       `<span class="rail-user" id="railUser"></span>`;
@@ -145,6 +147,7 @@
       renderRail(active);
     });
     showMe();
+    refreshNotifBadge();
   }
 
   function route() {
@@ -164,6 +167,7 @@
       flow: () => viewFlow(),
       gate: () => viewGate(),
       tokens: () => viewTokens(),
+      notifs: () => viewNotifs(),
     };
     (routes[page] || routes.board)().catch(showError);
   }
@@ -1205,9 +1209,10 @@
       event.preventDefault();
       const body = document.getElementById('cBody').value.trim();
       if (!body) return;
-      const mentions = [...new Set([...body.matchAll(/@([A-Za-z0-9_.-]+)/g)].map(match => match[1]))];
+      // A-MENTIONS: the server parses @logins out of the body — the
+      // client never declares who is mentioned.
       try {
-        await api('POST', `/api/work-orders/${order.id}/comments`, { body, mentions });
+        await api('POST', `/api/work-orders/${order.id}/comments`, { body });
         reload();
       } catch (err) { failWith(err); }
     });
@@ -1612,6 +1617,61 @@
         viewTokens().catch(showError);
       } catch (err) { showError(err); }
     }));
+  }
+
+  // ---------- 通知（A-MENTIONS） ----------
+
+  // refreshNotifBadge keeps the count on the rail honest: it reads the
+  // unread number on every navigation, and stays quiet when there is
+  // nothing to show or nobody is signed in.
+  async function refreshNotifBadge() {
+    const badge = document.getElementById('notifBadge');
+    if (!badge) return;
+    try {
+      const answer = await api('GET', '/api/notifications');
+      const unread = answer.unread || 0;
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.hidden = unread === 0;
+    } catch (_) { badge.hidden = true; }
+  }
+
+  // viewNotifs is the inbox: one row per notification, unread ones carry
+  // the mark button. Reading the list never marks anything (the card
+  // ruling: the read endpoint is explicit).
+  async function viewNotifs() {
+    document.title = '通知 · LoopLite';
+    view.innerHTML = `<div class="view">
+      <div class="page-head"><div><h1>通知</h1><p class="desc">工单评论里 @ 到你登录名的消息都在这里。点一条直达那张工单。</p></div></div>
+      <div class="panel rows" id="notifRows"><div class="empty">加载中…</div></div>
+    </div>`;
+    const rowsPanel = document.getElementById('notifRows');
+    const load = async () => {
+      const answer = await api('GET', '/api/notifications');
+      const items = answer.notifications || [];
+      if (!items.length) {
+        rowsPanel.innerHTML = `<div class="empty"><div class="big">还没有通知</div>有人在工单评论里 @ 你的登录名，这里就会出现一条。</div>`;
+        return;
+      }
+      rowsPanel.innerHTML = items.map(n => {
+        const unread = !n.readAt;
+        return `<div class="row" role="link" tabindex="0" data-open-order="${esc(n.workOrderId)}">
+          <span class="title mono">${esc(n.workOrderId)}</span>
+          ${unread ? '<span class="badge" data-tone="info">未读</span>' : '<span class="badge" data-tone="neutral">已读</span>'}
+          <span class="meta">${fmtTime(n.createdAt)}</span>
+          ${unread ? `<button class="btn btn-ghost" data-mark="${esc(n.id)}">标已读</button>` : ''}
+        </div>`;
+      }).join('');
+      bindOrderRows(rowsPanel);
+      rowsPanel.querySelectorAll('[data-mark]').forEach(button => button.addEventListener('click', async event => {
+        event.stopPropagation();
+        try {
+          await api('POST', `/api/notifications/${encodeURIComponent(button.dataset.mark)}/read`);
+          await load();
+          refreshNotifBadge();
+        } catch (err) { showError(err); }
+      }));
+    };
+    try { await load(); } catch (err) { showError(err); }
   }
 
   // ---------- 启动 ----------
