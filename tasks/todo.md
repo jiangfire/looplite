@@ -137,10 +137,16 @@
 
 ## 开放问题(等用户答案)
 
-1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前:仅链接 + preview)
-2. 人工关口的逐条判定,是否允许 agent 只读回看人的驳回意见?(当前:可读,经评论串)
-3. 定时规则是否需要限制同一模板的生成速率?(当前:不限)
+1. 工单产出是否要支持「上传文件到 looplite」而非仅链接?(当前:仅链接 + preview)——**已裁决(Owner,2026-12-06)**:产出保持仅链接 + preview,不建上传。
+2. 人工关口的逐条判定,是否允许 agent 只读回看人的驳回意见?(当前:可读,经评论串)——**现状已满足,无需开发**(Owner,2026-12-06)。
+3. 定时规则是否需要限制同一模板的生成速率?(当前:不限)——**已裁决(Owner,2026-12-06):限制**。已落地为 `ScheduleCooldown`(7 天,与 A3 提案冷却 `AutoEffectCooldown` 同值同语义,A5-E 步):规则触发过一次后,冷却窗内的 occurrence 跳过该次生成、next_run 照常推进并在日志报跳过原因;不做规则字段,将来真有按模板定节奏的需求再升级。
 4. ~~A3 的 LLM 走哪个 provider 与端点?~~ **已裁决(Owner,2026-12-05)**:「openai端点呗,可以自己配置的」——internal/llm 对接 OpenAI 兼容端点(chat/completions),baseURL/model/API key 全部用户自配置,不绑定厂商;key 走 credcrypt 封存(`lf1:` 前缀,plaintext env 兜底)。与 A3 落的抽象一致,无硬编码处。
+5. ~~项目(project)要不要成为实体?~~ **已裁决并落地(A5-A,提交 bf47297,Owner 2026-12-06 拍板:成实体、建单必选)**——projects 表 + `ProjectsRepo` + 管理页(「项目」);建单 projectId 必须取自注册表,查无报 404;存量自由字符串工单不动(008 迁移只建空表,旧单照常可读可推进,规则 fire 路径不校验、下次写入才收口——语义留档 `tasks/evidence/A5-evidence.md`)。
+6. ~~账号与运营面的计划空档~~ **已裁决并落地(A5,Owner 2026-12-06)**:四项缺口全部补齐——
+   - **账号生命周期**(A5-B,提交 382032f→382032a):管理员专用 API(建号/重置密码/停用启用,`/api/users`)+ 账号管理页;密码走 `SetUserCredential` 同一 credcrypt 封存路径,零明文落库落日志;停用记 disabled_at/disabled_by 不删行;登录、令牌、既有浏览器会话三侧同拒。
+   - **管理员界面**:项目/账号/定时规则三页挂在「账号」入口后(isPlatformAdmin 可见),管理路由 `requirePlatformAdmin`,管理 handler 不进 `application.PublicOperations()`(MCP 出口不见)。
+   - **定时规则**(A5-C,提交 3007e12):`/api/schedule-rules` CRUD + 「定时」管理页;规则门口校验 cron/project/标题/模板,触发走既有 FireDueScheduleRules。
+   - **Issue 需求实体**(A5-D,提交 ddaef5e):`/api/issues` + 需求池改为真需求条目(立项/流转 open→in_progress→done+cancelled 无重开/讨论/时间线/派生工单带 issueId,工单 ?issueId= 溯源);移动表+事件写法,复用 CAS,无独立状态机。
 
 ## 验证命令基线
 
