@@ -48,7 +48,7 @@ web/app.js：导航「通知」入口+未读角标（`loadNotifCount`，仅登�
 
 ## 8. 终态验证
 
-- 全仓 `go build ./... && go vet ./...` 净；`go test ./... -count=1 -p 1` 18 包 ok（本块提交前重跑，见 §8 报送信）。
-- 真机走查（:8090 walk 实例，新二进制）：见报送信。
-- CI：见报送信 run id。
+- 全仓（2026-12-07，7446cd0 前重跑）：`go build ./... && go vet ./...` 净；`go test ./... -count=1 -p 1`：**315 passed / 12 skipped / 0 failed**，17 包 ok（另一路径无测试文件）。skip 全部是需外部数据库的 parity/live 测试在无 env 处按设计跳过（含 `TestTheMentionInboxIsTheSameOnBothDatabases`）。
+- **真机走查**（:8090 walk 实例，7446cd0 二进制，2026-12-07）：①agent 侧——admin 经账号页重置 yun 密码 → yun 登录铸令牌 → 令牌对 demo 工单发评论 `@admin 通知走查…`（201）→ admin `GET /api/notifications` 得 1 条（notif-1796653441698448000-000002，workOrderId/commentId/recipient 全对）unread=1；②浏览器侧——导航「通知」入口带角标 **1** → 通知页列条目（工单号/未读 badge/相对时间/标已读按钮）→ 点「标已读」→ 行翻「已读」按钮消失 → 角标熄灭；③隔离与幂等——admin 标 peer 的通知 404、未知 id 404；重标同一条 200 且 readAt 不动；GET 列表始终纯读。
+- **真方言对拍**：CI mysql job 新步骤 `the mention inbox is the same on both databases`（ci.yml，paging 步骤后）跑 `TestTheMentionInboxIsTheSameOnBothDatabases`；本地双 sqlite 实跑 PASS 验过测试体。CI run 见报送信。
 - 遗留（如实）：无邮件/推送渠道（拍板①）；无批量已读、无删除（裁决范围外）；GET 不自动已读（拍板②）；编辑评论不重解析（裁决①）。
