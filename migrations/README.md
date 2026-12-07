@@ -91,3 +91,16 @@ the supervisor's approval; it was edited once more the same day, to add the
 index `idx_schedule_rules_due` the row models declare and the script had
 left out — no real environment had applied 001 at that point, and the MySQL
 twin of 001 was written the same way).
+
+## Two upgrade paths, one schema
+
+The service can reach a new schema two ways, and both land in the same
+place. Restarting the binary runs `repo.Open`'s AutoMigrate, which creates
+any missing table or column but never writes a `schema_migrations` row.
+Running the binary with `-migrate` applies the scripts instead, recording
+each one. When `-migrate` later meets a table AutoMigrate already built,
+the `IF NOT EXISTS` forms and the duplicate-column tolerance make the
+script a no-op that still gets recorded — so the ledger catches up with
+reality and the two paths converge (observed on the A5/A-MENTIONS
+upgrades: a database whose ledger stopped at 7 but whose tables reached
+010 reported `applied [8 9 10 11]` and kept every legacy row).
