@@ -116,7 +116,7 @@
 
 ## Task A-LLM-2: LLM 调用缓存优化与计量(真端点演示前置)
 
-- [ ] Task A-LLM-2:监督开卡(msg_cb7b7044fab9,Owner 指令「开工之前你得把这些做个缓存优化,别让我浪费一堆的token」),范围=起草提示词稳定段前置 + 形状成门 + usage 计量,全部在假端点上做、零真实 token——证据包 `tasks/evidence/A-LLM-2-evidence.md`
+- [x] Task A-LLM-2:监督开卡(msg_cb7b7044fab9,Owner 指令「开工之前你得把这些做个缓存优化,别让我浪费一堆的token」),范围=起草提示词稳定段前置 + 形状成门 + usage 计量,全部在假端点上做、零真实 token——证据包 `tasks/evidence/A-LLM-2-evidence.md`（补勾 2026-12-10:卡已于 msg_8a5f804b42c8 通过收口,勾选框当时漏勾,监督收官时点名）
   - [x] 步骤一:提示词模板前置指令殿后(内容一字未改只改顺序),形状写成门测试;替身解析采「先贪婪定位 JSON」(JSON 单行先定位,指令自带标记文本也整条到达);变异①顺序倒回→门红四处,提交 `543abe5`
   - [x] 步骤二:`Complete` 签名改 `(string, Usage, error)`,usage 整对象留 Raw 不逐家硬编,CachedTokens 按三种常见拼写读缓存命中;每次成功调用一行日志(cached 有则报);不落库不加列不动迁移;llmtest 未动(usage 是响应侧);变异②删 usage 解析→llm 测试红,提交 `6ef7a99`
   - [x] e2e 复跑绿,摘要 8 行状态行与 A-LLM 卡逐字相同(diff BYTE-IDENTICAL),标记行在首行
